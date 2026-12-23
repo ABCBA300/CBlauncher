@@ -3,7 +3,7 @@ const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const AdmZip = require('adm-zip');
 const { dirs, ensureDir } = require('./paths');
-const { downloadToFile, fetchJson } = require('./http');
+const { downloadToFile, fetchFirst } = require('./http');
 const store = require('./store');
 
 function parseJavaVersion(str) {
@@ -184,9 +184,9 @@ async function ensureJava(major, task) {
   const javas = findJavas();
   const exact = javas.find((j) => j.major === major);
   if (exact) return exact;
+  const higher = javas.filter((j) => j.major > major).sort((a, b) => a.major - b.major)[0] || null;
   if (!s.autoJava) {
-    const any = javas.find((j) => j.major >= major);
-    if (any) return any;
+    if (higher) return higher;
     throw new Error(`Java ${major} not found`);
   }
   const targetRoot = ensureDir(path.join(dirs.java(), `jre-${major}`));
@@ -194,36 +194,52 @@ async function ensureJava(major, task) {
   if (existing) {
     return { path: existing, major, version: versionFromRelease(existing) || String(major), managed: true };
   }
-  if (task) task.reset('java', `Temurin JRE ${major}`, 0);
-  let link = null;
-  let name = `temurin-${major}.zip`;
+  try {
+    return await downloadTemurin(major, targetRoot, task);
+  } catch (e) {
+    // Download failed (sources unreachable): fall back to the closest newer installed Java
+    if (higher) return higher;
+    throw e;
+  }
+}
+
+async function findTemurinPackage(major) {
+  // 1. GitHub Releases (adoptium/temurinN-binaries)
+  try {
+    const rel = await fetchFirst([`https://api.github.com/repos/adoptium/temurin${major}-binaries/releases/latest`], { timeoutMs: 12000, rounds: 1 });
+    const re = new RegExp(`^OpenJDK${major}U-jre_x64_windows_hotspot_.*\\.zip$`);
+    const asset = (rel.assets || []).find((a) => re.test(a.name));
+    if (asset) return { link: asset.browser_download_url, name: asset.name };
+  } catch {}
+  // 2. Adoptium API
   try {
     const api = `https://api.adoptium.net/v3/assets/latest/${major}/hotspot?architecture=x64&image_type=jre&os=windows&vendor=eclipse`;
-    const arr = await fetchJson(api, { timeout: 20000 });
+    const arr = await fetchFirst([api], { timeoutMs: 12000, rounds: 1 });
     const pkg = arr && arr[0] && arr[0].binary && arr[0].binary.package;
-    if (pkg && pkg.link) {
-      link = pkg.link;
-      name = pkg.name || name;
-    }
+    if (pkg && pkg.link) return { link: pkg.link, name: pkg.name || `temurin-${major}.zip` };
   } catch {}
-  if (!link) {
-    link = `https://api.adoptium.net/v3/binary/latest/${major}/ga/windows/x64/jre/hotspot/normal/eclipse`;
-  }
-  const zip = path.join(ensureDir(dirs.cache()), name);
+  // 3. Adoptium direct binary link
+  return { link: `https://api.adoptium.net/v3/binary/latest/${major}/ga/windows/x64/jre/hotspot/normal/eclipse`, name: `temurin-${major}.zip` };
+}
+
+async function downloadTemurin(major, targetRoot, task) {
+  if (task) task.reset('java', `Temurin JRE ${major}`, 0);
+  const pkg = await findTemurinPackage(major);
+  const zip = path.join(ensureDir(dirs.cache()), pkg.name);
   let first = true;
-  await downloadToFile(link, zip, {
-    timeoutMs: 180000,
+  await downloadToFile(pkg.link, zip, {
+    timeoutMs: 120000,
     onBytes: (d) => {
       if (task) {
         if (first) {
           first = false;
-          task.set({ stage: 'java', detail: name, current: 0, total: 0 });
+          task.set({ stage: 'java', detail: pkg.name, current: 0, total: 0 });
         }
         task.addBytes(d);
       }
     },
   });
-  if (task) task.reset('java-extract', name, 0);
+  if (task) task.reset('java-extract', pkg.name, 0);
   const zipObj = new AdmZip(zip);
   zipObj.extractAllTo(targetRoot, true);
   const found = findJavaExe(targetRoot, 5);

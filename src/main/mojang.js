@@ -3,11 +3,22 @@ const path = require('path');
 const AdmZip = require('adm-zip');
 const { spawn } = require('child_process');
 const { dirs, ensureDir } = require('./paths');
-const { fetchJson, fetchText, downloadToFile, downloadMany } = require('./http');
+const { fetchJson, fetchText, fetchFirst, downloadToFile, downloadMany } = require('./http');
 const java = require('./java');
 
 const MANIFEST_URL = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
 const RESOURCES_URL = 'https://resources.download.minecraft.net';
+const BMCL = 'https://bmclapi2.bangbang93.com';
+const BMCL_MAVEN = 'https://mirrors.cernet.edu.cn/bmclapi/';
+const BMCL_MAVEN2 = 'https://bmclapi2.bangbang93.com/maven/';
+
+// Maven artifact URL candidates: BMCLAPI/CERNET mirrors first (work where official hosts are blocked), then official repos.
+function mavenUrls(rel, officialBases) {
+  const urls = [BMCL_MAVEN + rel, BMCL_MAVEN2 + rel];
+  for (const b of officialBases) urls.push(joinUrl(b, rel));
+  urls.push('https://maven.aliyun.com/repository/public/' + rel);
+  return [...new Set(urls)];
+}
 
 let manifestCache = null;
 
@@ -105,15 +116,17 @@ async function ensureLibraries(gameDir, libraries, task, nativesDir) {
         nativeEntries.push({ jar: dest, exclude: lib.extract ? lib.extract.exclude : undefined });
       }
     } else if (lib.name) {
-      // maven-style entry (fabric / quilt / forge profiles)
+      // maven-style entry (fabric / quilt / forge profiles): mirrors first, then official repos
       const rel = mavenToPath(lib.name);
       const dest = path.join(libDir, rel);
       let bases;
       if (lib.url) bases = [lib.url];
       else if (/^net\.fabricmc/.test(lib.name)) bases = ['https://maven.fabricmc.net/'];
       else if (/^org\.quiltmc/.test(lib.name)) bases = ['https://maven.quiltmc.org/repository/release/'];
+      else if (/^net\.minecraftforge|^de\.oceanlabs/.test(lib.name)) bases = ['https://maven.minecraftforge.net/'];
+      else if (/^net\.neoforged/.test(lib.name)) bases = ['https://maven.neoforged.net/releases/'];
       else bases = ['https://libraries.minecraft.net/', 'https://repo1.maven.org/maven2/'];
-      items.push({ urls: bases.map((b) => joinUrl(b, rel)), dest });
+      items.push({ urls: mavenUrls(rel, bases), dest, timeoutMs: 25000 });
     }
     if (lib.natives && lib.natives.windows && dl.classifiers) {
       const arch = '64';
@@ -129,7 +142,7 @@ async function ensureLibraries(gameDir, libraries, task, nativesDir) {
   const total = items.reduce((s, i) => s + (i.size || 0), 0);
   if (task) task.reset('libraries', `${items.length}`, total);
   await downloadMany(items, {
-    concurrency: 16,
+    concurrency: 8,
     onBytes: (d) => task && task.addBytes(d),
   });
   if (nativesDir) {
@@ -265,6 +278,22 @@ function cmpVersionDesc(a, b) {
 }
 
 async function listForgeVersions(mcVersion) {
+  // BMCLAPI mirror first (official hosts may be unreachable)
+  try {
+    const arr = await fetchFirst([`${BMCL}/forge/minecraft/${encodeURIComponent(mcVersion)}`], { timeoutMs: 12000 });
+    if (Array.isArray(arr) && arr.length) {
+      const seen = new Set();
+      const out = [];
+      for (const it of arr) {
+        const v = String((it && it.version) || '').trim();
+        if (!v || seen.has(v)) continue;
+        seen.add(v);
+        out.push({ version: v, tag: null });
+      }
+      out.sort((a, b) => cmpVersionDesc(a.version, b.version));
+      if (out.length) return out.slice(0, 80);
+    }
+  } catch {}
   const map = new Map();
   try {
     const promos = await fetchJson('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json', { timeout: 15000 });
@@ -297,6 +326,17 @@ async function listForgeVersions(mcVersion) {
 }
 
 async function listNeoForgeVersions(mcVersion) {
+  // BMCLAPI mirror first (official hosts may be unreachable)
+  try {
+    const arr = await fetchFirst([`${BMCL}/neoforge/list/${encodeURIComponent(mcVersion)}`], { timeoutMs: 12000 });
+    if (Array.isArray(arr) && arr.length) {
+      const uniq = [...new Set(arr.map((it) => String((it && it.version) || '').trim()).filter(Boolean))];
+      if (uniq.length) {
+        uniq.sort(cmpVersionDesc);
+        return uniq.slice(0, 80).map((v) => ({ version: v, tag: null }));
+      }
+    }
+  } catch {}
   const m = String(mcVersion).match(/^1\.(\d+)(?:\.(\d+))?/);
   if (!m) return [];
   const minor = parseInt(m[1], 10);
@@ -325,11 +365,12 @@ async function listNeoForgeVersions(mcVersion) {
 async function listLoaderVersions(mcVersion, type) {
   if (!type || type === 'vanilla') return [];
   if (type === 'fabric') {
-    const arr = await fetchJson(`https://meta.fabricmc.net/v2/versions/loader/${encodeURIComponent(mcVersion)}`, { timeout: 20000 });
+    const mc = encodeURIComponent(mcVersion);
+    const arr = await fetchFirst([`${BMCL}/fabric-meta/v2/versions/loader/${mc}`, `https://meta.fabricmc.net/v2/versions/loader/${mc}`], { timeoutMs: 10000 });
     return (arr || []).map((e) => ({ version: e.loader.version, tag: e.loader.stable ? 'stable' : null })).slice(0, 60);
   }
   if (type === 'quilt') {
-    const arr = await fetchJson(`https://meta.quiltmc.org/v3/versions/loader/${encodeURIComponent(mcVersion)}`, { timeout: 20000 });
+    const arr = await fetchFirst([`https://meta.quiltmc.org/v3/versions/loader/${encodeURIComponent(mcVersion)}`], { timeoutMs: 8000, rounds: 1 });
     return (arr || []).map((e) => ({ version: e.loader.version, tag: null })).slice(0, 60);
   }
   if (type === 'forge') return listForgeVersions(mcVersion);
@@ -367,6 +408,67 @@ function runInstaller(javaPath, installerJar, gameDir, task) {
   });
 }
 
+function collectInstallerLibraries(installerPath) {
+  const out = new Set();
+  const zip = new AdmZip(installerPath);
+  const readJson = (name) => {
+    const e = zip.getEntry(name);
+    if (!e) return null;
+    try {
+      return JSON.parse(e.getData().toString('utf8'));
+    } catch {
+      return null;
+    }
+  };
+  const collect = (obj) => {
+    if (!obj) return;
+    for (const lib of obj.libraries || []) {
+      if (lib && lib.name) out.add(String(lib.name));
+    }
+    const data = obj.data || {};
+    for (const v of Object.values(data)) {
+      const vals = v && typeof v === 'object' ? Object.values(v) : [v];
+      for (const val of vals) {
+        const m = /^\[([^\]]+)\]$/.exec(String(val == null ? '' : val).trim());
+        if (m) out.add(m[1]);
+      }
+    }
+  };
+  collect(readJson('version.json'));
+  const prof = readJson('install_profile.json');
+  if (prof) {
+    collect(prof);
+    if (prof.versionInfo) collect(prof.versionInfo);
+  }
+  return [...out];
+}
+
+// Pre-download every library the Forge/NeoForge installer may need (via mirrors) so the installer
+// does not depend on official hosts that may be unreachable.
+async function prefetchInstallerLibraries(gameDir, installerPath, task) {
+  let names = [];
+  try {
+    names = collectInstallerLibraries(installerPath);
+  } catch {
+    return;
+  }
+  if (!names.length) return;
+  const libDir = path.join(gameDir, 'libraries');
+  const official = [
+    'https://maven.minecraftforge.net/',
+    'https://maven.neoforged.net/releases/',
+    'https://libraries.minecraft.net/',
+    'https://maven.fabricmc.net/',
+    'https://repo1.maven.org/maven2/',
+  ];
+  const items = names.map((name) => {
+    const rel = mavenToPath(name);
+    return { urls: mavenUrls(rel, official), dest: path.join(libDir, rel), timeoutMs: 20000 };
+  });
+  if (task) task.reset('loader-deps', `${items.length}`, 0);
+  await downloadMany(items, { concurrency: 6, onBytes: (d) => task && task.addBytes(d) });
+}
+
 async function installForgeFamily(gameDir, mcVersion, loaderVersion, task, family) {
   let urls;
   let installerName;
@@ -374,16 +476,21 @@ async function installForgeFamily(gameDir, mcVersion, loaderVersion, task, famil
     const full = `${mcVersion}-${loaderVersion}`;
     const legacy = `${mcVersion}-${loaderVersion}-${mcVersion}`;
     urls = [
+      `${BMCL}/forge/download?mcversion=${encodeURIComponent(mcVersion)}&version=${encodeURIComponent(loaderVersion)}&category=installer&format=jar`,
+      `${BMCL_MAVEN}net/minecraftforge/forge/${full}/forge-${full}-installer.jar`,
+      `${BMCL_MAVEN2}net/minecraftforge/forge/${full}/forge-${full}-installer.jar`,
       `https://maven.minecraftforge.net/net/minecraftforge/forge/${full}/forge-${full}-installer.jar`,
       `https://maven.minecraftforge.net/net/minecraftforge/forge/${legacy}/forge-${legacy}-installer.jar`,
     ];
     installerName = `installer-forge-${full}.jar`;
   } else if (mcVersion === '1.20.1') {
     const v = loaderVersion.startsWith(mcVersion + '-') ? loaderVersion : `${mcVersion}-${loaderVersion}`;
-    urls = [`https://maven.neoforged.net/releases/net/neoforged/forge/${v}/forge-${v}-installer.jar`];
+    const rel = `net/neoforged/forge/${v}/forge-${v}-installer.jar`;
+    urls = [BMCL_MAVEN + rel, BMCL_MAVEN2 + rel, `https://maven.neoforged.net/releases/${rel}`];
     installerName = `installer-neoforge-${v}.jar`;
   } else {
-    urls = [`https://maven.neoforged.net/releases/net/neoforged/neoforge/${loaderVersion}/neoforge-${loaderVersion}-installer.jar`];
+    const rel = `net/neoforged/neoforge/${loaderVersion}/neoforge-${loaderVersion}-installer.jar`;
+    urls = [BMCL_MAVEN + rel, BMCL_MAVEN2 + rel, `https://maven.neoforged.net/releases/${rel}`];
     installerName = `installer-neoforge-${loaderVersion}.jar`;
   }
   const installerPath = path.join(ensureDir(dirs.cache()), installerName);
@@ -408,6 +515,9 @@ async function installForgeFamily(gameDir, mcVersion, loaderVersion, task, famil
   }
   const versionsDir = ensureDir(path.join(gameDir, 'versions'));
   const before = new Set(fs.readdirSync(versionsDir));
+  try {
+    await prefetchInstallerLibraries(gameDir, installerPath, task);
+  } catch {}
   task && task.reset('loader-install', `${family} ${loaderVersion}`, 0);
   await runInstaller(j.path, installerPath, gameDir, task);
   const after = fs.readdirSync(versionsDir).filter((n) => !before.has(n));
@@ -435,8 +545,13 @@ async function installForgeFamily(gameDir, mcVersion, loaderVersion, task, famil
 async function installLoader(gameDir, mcVersion, loaderType, loaderVersion, task) {
   if (!loaderType || loaderType === 'vanilla') return { versionId: mcVersion };
   if (loaderType === 'fabric' || loaderType === 'quilt') {
-    const base = loaderType === 'fabric' ? 'https://meta.fabricmc.net/v2/versions/loader' : 'https://meta.quiltmc.org/v3/versions/loader';
-    const profile = await fetchJson(`${base}/${encodeURIComponent(mcVersion)}/${encodeURIComponent(loaderVersion)}/profile/json`, { timeout: 25000 });
+    const mc = encodeURIComponent(mcVersion);
+    const lv = encodeURIComponent(loaderVersion);
+    const urls =
+      loaderType === 'fabric'
+        ? [`${BMCL}/fabric-meta/v2/versions/loader/${mc}/${lv}/profile/json`, `https://meta.fabricmc.net/v2/versions/loader/${mc}/${lv}/profile/json`]
+        : [`https://meta.quiltmc.org/v3/versions/loader/${mc}/${lv}/profile/json`];
+    const profile = await fetchFirst(urls, { timeoutMs: 15000 });
     const id = profile.id;
     const vdir = ensureDir(path.join(gameDir, 'versions', id));
     fs.writeFileSync(path.join(vdir, `${id}.json`), JSON.stringify(profile));

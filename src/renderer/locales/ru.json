@@ -59,6 +59,7 @@
   "home_stage_loader": "Загрузка загрузчика",
   "home_stage_loader-download": "Загрузка установщика",
   "home_stage_loader-install": "Установка загрузчика",
+  "home_stage_loader-deps": "Загрузка библиотек загрузчика",
   "home_stage_java": "Подготовка Java",
   "home_stage_java-extract": "Распаковка Java",
   "home_stage_authlib": "Подготовка authlib-injector",

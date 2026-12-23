@@ -3,6 +3,8 @@ const path = require('path');
 const crypto = require('crypto');
 
 const UA = 'CBlauncher/1.0.0 (https://github.com/CBlauncher/CBlauncher)';
+// Some mirror WAFs (e.g. cernet/nyist) block non-browser User-Agents with 403
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -65,10 +67,12 @@ async function downloadToFile(input, dest, opts = {}) {
   const tmp = dest + '.part';
   let res = null;
   let lastErr = null;
-  outer: for (let attempt = 0; attempt < 2; attempt++) {
+  // Mirrors may 404/403/timeout on bursts (lazy caching, rate limits), so retry the whole URL list with backoff
+  const attempts = opts.attempts || (urls.length > 1 ? 6 : 2);
+  outer: for (let attempt = 0; attempt < attempts; attempt++) {
     for (const url of urls) {
       try {
-        res = await rawFetch(url, {}, opts.timeoutMs || 90000);
+        res = await rawFetch(url, urls.length > 1 ? { headers: { 'User-Agent': BROWSER_UA } } : {}, opts.timeoutMs || 90000);
         if (res.ok) break outer;
         lastErr = await httpError(res);
         res = null;
@@ -76,7 +80,7 @@ async function downloadToFile(input, dest, opts = {}) {
         lastErr = e;
       }
     }
-    if (attempt === 0) await sleep(400);
+    if (attempt + 1 < attempts) await sleep(700 * (attempt + 1) + Math.floor(Math.random() * 400));
   }
   if (!res) throw lastErr || new Error('Download failed: ' + urls[0]);
   const ws = fs.createWriteStream(tmp);
@@ -143,4 +147,32 @@ async function downloadMany(items, opts = {}) {
   if (failed) throw failed;
 }
 
-module.exports = { UA, rawFetch, fetchJson, fetchText, downloadToFile, downloadMany, sha1File, sleep };
+// Try several endpoints (mirrors first) until one returns valid JSON/text.
+async function fetchFirst(urls, opts = {}) {
+  const { timeoutMs = 9000, parse = 'json', rounds = 2 } = opts;
+  let lastErr = null;
+  for (let round = 0; round < rounds; round++) {
+    for (const url of urls) {
+      try {
+        const res = await rawFetch(url, {}, timeoutMs);
+        if (!res.ok) {
+          lastErr = await httpError(res);
+          continue;
+        }
+        const text = await res.text();
+        if (parse === 'json') {
+          const data = JSON.parse(text);
+          if (data == null) throw new Error('Empty JSON response');
+          return data;
+        }
+        return text;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    if (round + 1 < rounds) await sleep(500);
+  }
+  throw lastErr || new Error('All endpoints failed');
+}
+
+module.exports = { UA, rawFetch, fetchJson, fetchText, fetchFirst, downloadToFile, downloadMany, sha1File, sleep };

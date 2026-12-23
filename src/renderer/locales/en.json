@@ -59,6 +59,7 @@
   "home_stage_loader": "Downloading loader",
   "home_stage_loader-download": "Downloading installer",
   "home_stage_loader-install": "Installing loader",
+  "home_stage_loader-deps": "Downloading loader libraries",
   "home_stage_java": "Preparing Java",
   "home_stage_java-extract": "Extracting Java",
   "home_stage_authlib": "Preparing authlib-injector",
