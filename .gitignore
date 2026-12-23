@@ -12,3 +12,4 @@ test-skin.png
 *.log
 .DS_Store
 Thumbs.db
+mod/build/
