@@ -14,6 +14,8 @@ const skins = require('./skins');
 const servers = require('./servers');
 const logs = require('./logs');
 const updater = require('./updater');
+const shared = require('./shared');
+const tray = require('./tray');
 
 function winOf(e) {
   return BrowserWindow.fromWebContents(e.sender) || BrowserWindow.getAllWindows()[0];
@@ -40,7 +42,13 @@ function registerIpc() {
     for (const k of Object.keys(patch || {})) {
       if (k in store.DEFAULTS) clean[k] = patch[k];
     }
-    return store.set(clean);
+    const next = store.set(clean);
+    if ('language' in clean) {
+      try {
+        tray.updateMenu();
+      } catch {}
+    }
+    return next;
   });
 
   ipcMain.handle('i18n:get', (e, lang) => {
@@ -116,6 +124,7 @@ function registerIpc() {
     else w.maximize();
   });
   ipcMain.handle('window:close', (e) => winOf(e) && winOf(e).close());
+  ipcMain.handle('window:hide', (e) => winOf(e) && winOf(e).hide());
 
   /* ---- accounts ---- */
   ipcMain.handle('accounts:list', () => auth.publicState());
@@ -137,7 +146,11 @@ function registerIpc() {
     instances.removeInstance(id);
     return instances.listInstances();
   });
-  ipcMain.handle('instances:rename', (e, { id, name }) => instances.updateInstance(id, { name: String(name || '').trim() || 'Instance' }));
+  ipcMain.handle('instances:rename', (e, { id, name, icon }) => {
+    const patch = { name: String(name || '').trim() || 'Instance' };
+    if (icon !== undefined) patch.icon = icon;
+    return instances.updateInstance(id, patch);
+  });
   ipcMain.handle('instances:export', (e, id) => instances.exportInstance(id, winOf(e)));
   ipcMain.handle('instances:import', (e) => instances.importInstance(winOf(e)));
   ipcMain.handle('instances:openFolder', (e, id) => instances.openFolder(id));
@@ -166,7 +179,7 @@ function registerIpc() {
   });
 
   /* ---- game launch ---- */
-  ipcMain.handle('game:launch', (e, { instanceId, taskId }) => launch.launch(instanceId, taskId));
+  ipcMain.handle('game:launch', (e, { instanceId, taskId, server }) => launch.launch(instanceId, taskId, { server }));
   ipcMain.handle('game:stop', () => launch.stop());
   ipcMain.handle('game:status', () => launch.status());
 
@@ -176,13 +189,24 @@ function registerIpc() {
     if (source === 'modrinth') return mods.modrinthSearch(opts);
     return mods.curseforgeSearch(opts);
   });
-  ipcMain.handle('mods:install', async (e, { source, id, instanceId, taskId }) => {
+  ipcMain.handle('mods:install', async (e, { source, id, instanceId, taskId, projectType, title }) => {
     const inst = instances.getInstance(instanceId);
     if (!inst) throw new Error('Instance not found');
     const task = new Task(taskId || 'mod-' + instanceId, 'Mod install');
-    return task.run((t) => (source === 'curseforge' ? mods.curseforgeInstall(id, instanceId, t) : mods.modrinthInstall(id, instanceId, t)));
+    return task.run((t) =>
+      source === 'curseforge'
+        ? mods.curseforgeInstall(id, instanceId, t, { title })
+        : mods.modrinthInstall(id, instanceId, t, { projectType: projectType || 'mod', title })
+    );
   });
   ipcMain.handle('mods:installed', (e, instanceId) => mods.installedMods(instanceId));
+  ipcMain.handle('mods:registry', (e, instanceId) => Object.keys(mods.getRegistry(instanceId)));
+  ipcMain.handle('mods:updateAll', async (e, { instanceId, taskId }) => {
+    const inst = instances.getInstance(instanceId);
+    if (!inst) throw new Error('Instance not found');
+    const task = new Task(taskId || 'mods-update-' + instanceId, 'Mod updates');
+    return task.run((t) => mods.updateAll(instanceId, t));
+  });
   ipcMain.handle('mods:remove', (e, { instanceId, fileName }) => {
     mods.removeMod(instanceId, fileName);
     return mods.installedMods(instanceId);
@@ -192,6 +216,12 @@ function registerIpc() {
     const task = new Task(taskId || 'mrpack', 'Modpack install');
     return task.run((t) => mods.importMrpackDialog(winOf(e), t));
   });
+
+  /* ---- backups ---- */
+  ipcMain.handle('backups:list', () => shared.listBackups());
+  ipcMain.handle('backups:create', () => shared.createBackup());
+  ipcMain.handle('backups:restore', (e, name) => shared.restoreBackup(name));
+  ipcMain.handle('backups:delete', (e, name) => shared.deleteBackup(name));
 
   /* ---- servers ---- */
   ipcMain.handle('servers:ping', (e, address) => servers.ping(address));

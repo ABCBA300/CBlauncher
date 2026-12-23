@@ -1,11 +1,11 @@
 # CBlauncher
 
-Кастомный лаунчер Minecraft на Electron: инстансы, моды, скины, серверы и несколько аккаунтов в одном месте.
-Тёмная фиолетово-чёрная тема, 50 языков интерфейса, установщик Windows и автообновления через GitHub Releases.
+Кастомный лаунчер Minecraft на Electron: экземпляры, моды, скины, серверы и несколько аккаунтов в одном месте.
+Тёмная тема с выбираемым цветом акцента, **200 языков** интерфейса (включая шуточные — 0/1, шифр, Leet, реверс, пиратский, эмодзи, токипона, латынь, клингонский), установщик Windows и автообновления через GitHub Releases.
 
 ## Система версий
 
-Формат: **`Главная.Глобальное изменение.Патч`** — например `1.0.1`
+Формат: **`Главная.Глобальное изменение.Патч`** — например `1.1.0`
 (совместим с SemVer, теги `vX.Y.Z`; именно по этим цифрам работают автообновления).
 
 - **Главная** — крупные вехи и несовместимые изменения (1 → 2 → …).
@@ -14,15 +14,19 @@
 
 ## Возможности
 
-- **Инстансы** — отдельная папка для каждого инстанса (по умолчанию) или общая игровая папка (переключается в настройках). Миры (`saves`) и настройки игры (`options.txt`) общие для всех экземпляров: новый мир или изменённые настройки сразу видны везде.
-- **Версии и загрузчики** — Vanilla, Fabric, Forge, NeoForge, Quilt. Снапшоты по желанию.
-- **Аккаунты** — офлайн (никнейм), Ely.by (вход, регистрация на сайте), Microsoft (device code flow).
-- **Моды** — каталог Modrinth (моды и модпаки `.mrpack`) + CurseForge (нужен бесплатный API-ключ), ручное добавление и удаление модов, автозагрузка зависимостей.
-- **Скины** — 3D-предпросмотр (three.js), локальный PNG, загрузка скина для аккаунтов Microsoft, скины Ely.by через `skinsystem.ely.by`.
-- **Серверы** — список серверов с пингом, онлайном и MOTD.
+- **Экземпляры** — отдельная папка для каждого (или общая игровая папка — переключается в настройках), поиск, сортировка, иконка-эмодзи, создание/переименование/удаление, экспорт и импорт `.zip`. Миры (`saves`) и настройки игры (`options.txt`) общие для всех экземпляров.
+- **Версии и загрузчики** — Vanilla, Fabric, Forge, NeoForge, Quilt, снапшоты по желанию. Метаданные, профили, инсталляторы и библиотеки качаются через зеркала BMCLAPI/CERNET, если официальные хосты недоступны.
+- **Аккаунты** — несколько аккаунтов с переключением: офлайн, Ely.by (вход + 2FA, `authlib-injector`), Microsoft (device code flow); аватарка — голова из скина.
+- **Моды** — каталоги Modrinth (через зеркало MCIM, если `api.modrinth.com` недоступен) и CurseForge (бесплатный API-ключ; обход заблокированного CDN и файлов с `downloadUrl: null`), моды, модпаки `.mrpack`, **ресурспаки и шейдеры**, автозависимости, метка «Скачано», «Обновить все», метаданные из jar (название/версия/автор).
+- **Скины** — 3D-предпросмотр (three.js), локальный PNG, загрузка скина для Microsoft-аккаунтов, скины Ely.by.
+- **Серверы** — список с пингом, онлайном и MOTD, кнопка «Играть тут» (запуск с подключением к серверу).
+- **FPS-оверлей** — компактный счётчик FPS поверх игры, пока она запущена.
+- **Discord Rich Presence** — статус «играет в …» (нужен Application ID вашего Discord-приложения).
+- **Бэкапы миров** — автобэкап перед запуском, последние 10 копий, откат в один клик.
+- **Режим стримера** — скрывает никнеймы, адреса серверов, IP и MOTD по всему лаунчеру.
 - **Логи** — просмотр `latest.log`, отчёты о крашах, копирование.
-- **Java** — автопоиск установленных Java, ручной выбор `java.exe`, автоскачивание Temurin JRE от Adoptium.
-- **Настройки** — язык, обои (5 пресетов + своё изображение), звуки кликов, RAM, разрешение, JVM-аргументы, изоляция инстансов.
+- **Java** — автопоиск установленных Java, ручной выбор `java.exe`, автоскачивание Temurin (GitHub Releases / Adoptium), откат на более новую установленную Java.
+- **Настройки** — 200 языков, обои (5 пресетов + своё изображение), цвет акцента (фиолетовый/синий/изумрудный/красный), звуки кликов, RAM, разрешение, JVM-аргументы, изоляция, сворачивание в трей, уведомления.
 - **Обновления** — автообновление установленной сборки с GitHub Releases (`electron-updater`).
 - **Секрет** — на странице «О лаунчере» спрятано то, что не каждый найдёт. 😉
 
@@ -33,6 +37,7 @@ npm install          # зависимости (Electron 33, electron-builder, el
 npm start            # запуск в dev-режиме
 npm run icon         # перегенерировать build/icon.png из SVG
 npm run smoke -- --lang=ru --view=home --out=smoke.png   # smoke-тест со скриншотом
+node scripts/gen-joke-locales.js                         # пересобрать шуточные локали из en.json
 npm run dist         # собрать NSIS-установщик в dist/
 ```
 
@@ -50,7 +55,7 @@ npm run dist         # собрать NSIS-установщик в dist/
    ```bash
    git tag v1.0.0 && git push origin v1.0.0
    ```
-   GitHub Actions (`.github/workflows/release.yml`) соберёт `CBlauncher-Setup-1.0.0.exe`, `latest.yml` и
+   GitHub Actions (`.github/workflows/release.yml`) соберёт `CBlauncher-Setup-<версия>.exe`, `latest.yml` и
    прикрепит их к Release. Установленная копия лаунчера сама увидит обновление (Настройки → Обновления).
 4. Для следующей версии поднимите `version` в `package.json` по схеме `Главная.Глобальное изменение.Патч` и пушьте новый тег.
 
@@ -73,10 +78,10 @@ npm run dist         # собрать NSIS-установщик в dist/
   4. скопируйте **Application (client) ID** в Настройки → Microsoft или в поле `msClientId` в `settings.json`.
   Вход выполняется через device code flow (код показывается в лаунчере).
 
-## CurseForge
+## CurseForge и Discord
 
-Каталог CurseForge требует бесплатный API-ключ: [console.curseforge.com](https://console.curseforge.com/) → API Keys.
-Вставьте ключ в Настройки → CurseForge. Без ключа работает Modrinth.
+- **CurseForge**: бесплатный API-ключ с [console.curseforge.com](https://console.curseforge.com/) → API Keys → Настройки → CurseForge.
+- **Discord Rich Presence**: создайте приложение на [discord.com/developers](https://discord.com/developers/applications) и вставьте его Application ID в Настройки → Discord.
 
 ## Где лежат данные
 
@@ -84,15 +89,17 @@ npm run dist         # собрать NSIS-установщик в dist/
 
 - `settings.json` — настройки
 - `accounts.json` — аккаунты (токены шифруются через `safeStorage`)
-- `instances\<id>\` — инстансы (в каждом `instance.json`, `mods\`, `saves\`, `versions\`, `libraries\`, `assets\`, `logs\`)
+- `instances\<id>\` — инстансы (в каждом `instance.json`, `mods\`, `saves\`, `versions\`, `libraries\`, `assets\`, `logs\`, `.cblauncher\installed.json`)
+- `shared-game\saves\` — общие миры, `shared-game\options.txt` — общие настройки игры
+- `backups\` — бэкапы миров (zip)
 - `skins\`, `wallpapers\`, `java\`, `agents\`, `cache\`
 
 ## Структура проекта
 
 ```
-src/main/       главный процесс: auth, mojang, launch, instances, mods, skins, servers, logs, java, updater, ipc
+src/main/       главный процесс: auth, mojang, launch, instances, mods, skins, servers, logs, java, updater, shared, overlay, discord, tray, integration, ipc
 src/preload/    contextBridge API
-src/renderer/   интерфейс: index.html, css/style.css, js/app.js, js/skinview.js, js/languages.js, locales/*.json (50 языков)
-scripts/        gen-icon.js, gen-test-skin.js, e2e.js
+src/renderer/   интерфейс: index.html, overlay.html, css/style.css, js/app.js, js/skinview.js, js/languages.js, locales/*.json (200 языков)
+scripts/        gen-icon.js, gen-test-skin.js, gen-joke-locales.js, e2e.js, test-loaders.js, test-shared.js, test-features11.js, test-overlay.js
 .github/        workflow сборки и релиза
 ```

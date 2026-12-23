@@ -1,0 +1,74 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <style>
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; font-family: "Segoe UI", system-ui, sans-serif; user-select: none; }
+    .wrap {
+      width: 100%; height: 100%; box-sizing: border-box;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(22, 10, 44, 0.84), rgba(9, 4, 18, 0.86));
+      border: 1px solid rgba(168, 85, 247, 0.6);
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 14px 8px 10px;
+      color: #f2ebff;
+      box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+    }
+    .fps { font-size: 30px; font-weight: 800; line-height: 1; min-width: 66px; text-align: center; color: #c084fc; font-variant-numeric: tabular-nums; }
+    .side { flex: 1; min-width: 0; }
+    .lbl { font-size: 9.5px; letter-spacing: 2px; color: #a595c4; font-weight: 700; }
+    .name { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .time { font-size: 11px; color: #a595c4; font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="fps" id="fps">…</div>
+    <div class="side">
+      <div class="lbl">FPS</div>
+      <div class="name" id="name"></div>
+      <div class="time" id="time">00:00</div>
+    </div>
+  </div>
+  <script>
+    (async () => {
+      const q = new URLSearchParams(location.search);
+      document.getElementById('name').textContent = q.get('name') || 'Minecraft';
+      const started = Date.now();
+      setInterval(() => {
+        const s = Math.floor((Date.now() - started) / 1000);
+        document.getElementById('time').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+      }, 500);
+      const fpsEl = document.getElementById('fps');
+      let frames = 0;
+      try {
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: { width: 160, height: 90, frameRate: 60 }, audio: false });
+        const v = document.createElement('video');
+        v.muted = true;
+        v.playsInline = true;
+        v.srcObject = stream;
+        await v.play();
+        const onFrame = () => {
+          frames++;
+          if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(onFrame);
+        };
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(onFrame);
+        else {
+          const raf = () => { frames++; requestAnimationFrame(raf); };
+          requestAnimationFrame(raf);
+        }
+        const hist = [];
+        setInterval(() => {
+          hist.push(frames);
+          if (hist.length > 3) hist.shift();
+          frames = 0;
+          const avg = Math.round(hist.reduce((a, b) => a + b, 0) / hist.length);
+          fpsEl.textContent = String(avg);
+        }, 1000);
+      } catch (e) {
+        fpsEl.textContent = '—';
+      }
+    })();
+  </script>
+</body>
+</html>

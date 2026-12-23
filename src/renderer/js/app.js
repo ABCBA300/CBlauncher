@@ -1,5 +1,5 @@
 import { LANGUAGES, LOADERS, WALLPAPERS } from './languages.js';
-import { SkinPreview } from './skinview.js';
+import { SkinPreview, defaultSkinCanvas } from './skinview.js';
 
 const api = window.api;
 
@@ -20,7 +20,10 @@ const S = {
   update: { state: 'idle' },
   wallpaper: { type: 'preset', value: 'nebula' },
   servers: {},
-  mods: { instanceId: null, source: 'modrinth', projectType: 'mod', query: '', hits: [], total: 0, loading: false, searched: false, installingId: null, error: null },
+  mods: { instanceId: null, source: 'modrinth', projectType: 'mod', query: '', hits: [], total: 0, loading: false, searched: false, installingId: null, error: null, registry: new Set() },
+  instQuery: '',
+  instSort: 'date',
+  backups: [],
   logs: { instanceId: null, text: '', crashes: [], crashName: null },
   skins: { accountId: null, skin: null },
   logoTimes: [],
@@ -33,6 +36,7 @@ const S = {
 let skinPreview = null;
 let msPollTimer = null;
 let createModalState = null;
+const avatarCache = {};
 let accState = { kind: 'offline', error: null, busy: false, elyby2fa: false, email: '', password: '', totp: '', nick: '', ms: null };
 let cmSearchToken = 0;
 
@@ -130,6 +134,112 @@ function activeInstance() {
 
 function activeAccount() {
   return S.accounts.find((a) => a.id === S.activeId) || null;
+}
+
+/* ---------- accent / streamer / avatars / notifications ---------- */
+function applyAccent() {
+  document.body.dataset.accent = S.settings.accent || 'violet';
+}
+
+function streamerOn() {
+  return !!S.settings.streamerMode;
+}
+
+function maskName(name) {
+  name = String(name || '');
+  if (!streamerOn() || !name) return name;
+  return name[0] + '•'.repeat(Math.max(3, Math.min(8, name.length - 1)));
+}
+
+function maskAddr(addr) {
+  addr = String(addr || '');
+  if (!streamerOn()) return addr;
+  return addr.replace(/[^\s.:]/g, '•');
+}
+
+function maskLogText(text) {
+  let out = String(text || '');
+  const acc = activeAccount();
+  if (acc && acc.username && acc.username.length >= 3) out = out.split(acc.username).join(maskName(acc.username));
+  for (const srv of S.settings.servers || []) {
+    if (srv.address) out = out.split(srv.address).join(maskAddr(srv.address));
+  }
+  out = out.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, '•••.•••.•••.•••');
+  return out;
+}
+
+function faceFromCanvas(canvas) {
+  const c = document.createElement('canvas');
+  c.width = 48;
+  c.height = 48;
+  const g = c.getContext('2d');
+  g.imageSmoothingEnabled = false;
+  g.drawImage(canvas, 8, 8, 8, 8, 0, 0, 48, 48);
+  g.drawImage(canvas, 40, 8, 8, 8, 0, 0, 48, 48);
+  return c.toDataURL('image/png');
+}
+
+function faceFromDataUrl(dataUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 64;
+        c.height = 64;
+        const g = c.getContext('2d');
+        g.imageSmoothingEnabled = false;
+        g.drawImage(img, 0, 0);
+        resolve(faceFromCanvas(c));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+function avatarHTML(acc, cls = '') {
+  const url = acc && avatarCache[acc.id];
+  if (url) return `<div class="avatar ${cls}"><img src="${url}" alt="" /></div>`;
+  return `<div class="avatar ${cls}">${esc(((acc && acc.username) || '?')[0])}</div>`;
+}
+
+async function loadAvatars(force) {
+  const targets = S.accounts.filter((a) => force || !(a.id in avatarCache));
+  if (!targets.length) return;
+  await Promise.all(
+    targets.map(async (acc) => {
+      let url = null;
+      try {
+        const skin = await api.skins.get(acc.id);
+        if (skin && skin.dataUrl) url = await faceFromDataUrl(skin.dataUrl);
+        else url = faceFromCanvas(defaultSkinCanvas((skin && skin.model) || 'classic'));
+      } catch {
+        url = null;
+      }
+      avatarCache[acc.id] = url;
+    })
+  );
+  updateAccountChip();
+  if (S.view === 'home') {
+    const el = $('#hero-acc');
+    if (el) el.innerHTML = heroAccountHTML();
+  }
+}
+
+function notify(title, body) {
+  try {
+    if (typeof Notification === 'undefined') return;
+    const show = () => {
+      try {
+        new Notification(title, { body: body || '' });
+      } catch {}
+    };
+    if (Notification.permission === 'granted') show();
+    else if (Notification.permission !== 'denied') Notification.requestPermission().then((p) => p === 'granted' && show()).catch(() => {});
+  } catch {}
 }
 
 let audioCtx = null;
@@ -328,7 +438,7 @@ function updateAccountChip() {
   const el = $('#account-chip');
   if (!el) return;
   if (acc) {
-    el.innerHTML = `<div class="avatar">${esc((acc.username || '?')[0])}</div><div style="min-width:0"><div class="acc-chip-name">${esc(acc.username)}</div><div class="acc-chip-type">${esc(t('acc_' + acc.type))}</div></div>`;
+    el.innerHTML = `${avatarHTML(acc)}<div style="min-width:0"><div class="acc-chip-name">${esc(maskName(acc.username))}</div><div class="acc-chip-type">${esc(t('acc_' + acc.type))}</div></div>`;
   } else {
     el.innerHTML = `<div class="avatar">+</div><div class="acc-chip-name">${esc(t('home_add_account'))}</div>`;
   }
@@ -341,6 +451,7 @@ async function enterShell() {
   $('#shell').classList.remove('hidden');
   renderNav();
   updateAccountChip();
+  loadAvatars();
   if (S.running && S.running.running) S.game = { state: 'running', instanceId: S.running.instanceId };
   go('home');
 }
@@ -390,6 +501,12 @@ function renderView() {
 }
 
 /* ================= HOME ================= */
+function heroAccountHTML() {
+  const acc = activeAccount();
+  if (!acc) return `<button class="btn" data-act="open-accounts">${esc(t('home_add_account'))}</button>`;
+  return `<div class="hero-account-card" data-act="open-accounts">${avatarHTML(acc, 'lg')}<div><div class="acc-chip-name">${esc(maskName(acc.username))}</div><div class="acc-chip-type">${esc(t('acc_' + acc.type))}</div></div></div>`;
+}
+
 function renderHome() {
   const inst = activeInstance();
   const acc = activeAccount();
@@ -399,16 +516,13 @@ function renderHome() {
         .join('')}</select>
        <div class="hero-badges"><span class="badge">${esc(inst.mcVersion)}</span><span class="badge dim">${esc(loaderLabel(inst.loader.type))}${inst.loader.version ? ' ' + esc(inst.loader.version) : ''}</span></div>`
     : `<div class="inst-name" style="opacity:.5">—</div>`;
-  const accBlock = acc
-    ? `<div class="hero-account-card" data-act="open-accounts"><div class="avatar lg">${esc((acc.username || '?')[0])}</div><div><div class="acc-chip-name">${esc(acc.username)}</div><div class="acc-chip-type">${esc(t('acc_' + acc.type))}</div></div></div>`
-    : `<button class="btn" data-act="open-accounts">${esc(t('home_add_account'))}</button>`;
   $('#view').innerHTML = `<div class="hero">
     <div class="hero-top">
       <div>
         <div class="hero-label">${esc(t('home_instance'))}</div>
         ${instSelect}
       </div>
-      <div class="hero-account">${accBlock}</div>
+      <div class="hero-account" id="hero-acc">${heroAccountHTML()}</div>
     </div>
     <div class="hero-main" id="home-dynamic">${homeDynamicHTML()}</div>
   </div>`;
@@ -462,7 +576,7 @@ function setActiveInstance(id, quiet) {
   }
 }
 
-async function launchActive() {
+async function launchActive(server) {
   const inst = activeInstance();
   if (!inst) {
     go('instances');
@@ -479,7 +593,7 @@ async function launchActive() {
   S.game = { state: 'launching' };
   if (S.view === 'home') renderHomeDynamic();
   try {
-    await api.game.launch({ instanceId: inst.id, taskId: 'launch-' + inst.id });
+    await api.game.launch({ instanceId: inst.id, taskId: 'launch-' + inst.id, server: server || undefined });
     if (S.game.state === 'launching') {
       S.game = { state: 'running', instanceId: inst.id };
       renderHomeDynamic();
@@ -509,12 +623,33 @@ async function refreshInstances() {
   }
 }
 
-function renderInstances() {
-  const cards = S.instances
+function filteredInstances() {
+  const q = String(S.instQuery || '').trim().toLowerCase();
+  let list = S.instances.slice();
+  if (q) {
+    list = list.filter((i) => [i.name, i.mcVersion, i.loader && i.loader.type, i.id].filter(Boolean).some((v) => String(v).toLowerCase().includes(q)));
+  }
+  const sort = S.instSort || 'date';
+  list.sort((a, b) => {
+    if (sort === 'name') return String(a.name).localeCompare(String(b.name));
+    if (sort === 'version') return String(b.mcVersion).localeCompare(String(a.mcVersion), undefined, { numeric: true }) || String(a.name).localeCompare(String(b.name));
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+  return list;
+}
+
+function instancesGridHTML() {
+  if (!S.instances.length) {
+    return `<div class="empty"><b>${esc(t('instances_empty'))}</b><br/><button class="btn primary" data-act="inst-new" style="margin-top:12px">+ ${esc(t('instances_new'))}</button></div>`;
+  }
+  const list = filteredInstances();
+  if (!list.length) return `<div class="empty">${esc(t('instances_none_found'))}</div>`;
+  const cards = list
     .map((inst) => {
       const active = inst.id === S.settings.activeInstanceId;
       return `<div class="card inst-card">
         <div class="inst-head">
+          <div class="inst-emoji">${esc(inst.icon || '📦')}</div>
           <div class="grow" style="min-width:0">
             <div class="inst-name">${esc(inst.name)}</div>
             <div class="inst-badges">
@@ -534,14 +669,46 @@ function renderInstances() {
       </div>`;
     })
     .join('');
+  return `<div class="inst-grid">${cards}</div>`;
+}
+
+function renderInstances() {
   $('#view').innerHTML = `<div class="page-head">
       <h2 class="page-title">${esc(t('instances_title'))}</h2>
       <div class="spacer"></div>
       <button class="btn" data-act="inst-import">${esc(t('instances_import'))}</button>
       <button class="btn primary" data-act="inst-new">+ ${esc(t('instances_new'))}</button>
     </div>
-    ${S.instances.length ? `<div class="inst-grid">${cards}</div>` : `<div class="empty"><b>${esc(t('instances_empty'))}</b><br/><button class="btn primary" data-act="inst-new" style="margin-top:12px">+ ${esc(t('instances_new'))}</button></div>`}
+    ${
+      S.instances.length
+        ? `<div class="inst-search-row">
+      <input id="inst-search" class="input" placeholder="${esc(t('instances_search'))}" value="${esc(S.instQuery)}" />
+      <select id="inst-sort" class="select">
+        <option value="date" ${S.instSort === 'date' ? 'selected' : ''}>${esc(t('instances_sort_date'))}</option>
+        <option value="name" ${S.instSort === 'name' ? 'selected' : ''}>${esc(t('instances_sort_name'))}</option>
+        <option value="version" ${S.instSort === 'version' ? 'selected' : ''}>${esc(t('instances_sort_version'))}</option>
+      </select>
+    </div>`
+        : ''
+    }
+    <div id="inst-grid">${instancesGridHTML()}</div>
     <div data-task-slot class="inline-progress"></div>`;
+  const search = $('#inst-search');
+  if (search) {
+    search.addEventListener('input', (e) => {
+      S.instQuery = e.target.value;
+      const g = $('#inst-grid');
+      if (g) g.innerHTML = instancesGridHTML();
+    });
+  }
+  const sortEl = $('#inst-sort');
+  if (sortEl) {
+    sortEl.addEventListener('change', (e) => {
+      S.instSort = e.target.value;
+      const g = $('#inst-grid');
+      if (g) g.innerHTML = instancesGridHTML();
+    });
+  }
 }
 
 function setActiveInstanceKeep(id, quiet) {
@@ -598,6 +765,7 @@ ACTIONS['inst-rename'] = (el) => {
   openModal(`
     <div class="modal-head"><div class="modal-title">${esc(t('instance_rename'))}</div><button class="modal-close" data-act="modal-close">×</button></div>
     <div class="field"><label>${esc(t('instance_name'))}</label><input id="rn-name" class="input" maxlength="60" value="${esc(inst.name)}" /></div>
+    <div class="field"><label>${esc(t('instance_icon'))}</label><input id="rn-icon" class="input" maxlength="8" placeholder="📦" value="${esc(inst.icon || '')}" /></div>
     <div class="modal-actions">
       <button class="btn" data-act="modal-close">${esc(t('cancel'))}</button>
       <button class="btn primary" data-act="rn-ok" data-id="${inst.id}">${esc(t('save'))}</button>
@@ -610,8 +778,9 @@ ACTIONS['inst-rename'] = (el) => {
 };
 ACTIONS['rn-ok'] = async (el) => {
   const name = ($('#rn-name') || {}).value || '';
+  const icon = ($('#rn-icon') || {}).value || '';
   try {
-    await api.instances.rename({ id: el.dataset.id, name });
+    await api.instances.rename({ id: el.dataset.id, name, icon: icon.trim() });
     await refreshInstances();
     closeModal();
     toast(t('instance_renamed'), 'ok');
@@ -629,6 +798,7 @@ function openCreateModal() {
     `
     <div class="modal-head"><div class="modal-title">${esc(t('instances_new'))}</div><button class="modal-close" data-act="modal-close">×</button></div>
     <div class="field"><label>${esc(t('instance_name'))}</label><input id="cm-name" class="input" maxlength="60" placeholder="${esc('My instance')}" /></div>
+    <div class="field"><label>${esc(t('instance_icon'))}</label><input id="cm-icon" class="input" maxlength="8" placeholder="📦" /></div>
     <div class="form-row2">
       <div class="field"><label>${esc(t('instance_version'))}</label><select id="cm-version" class="select"><option>${esc(t('loading'))}</option></select></div>
       <div class="field"><label>${esc(t('instance_loader'))}</label><select id="cm-loader" class="select">${loaderOpts}</select></div>
@@ -727,9 +897,11 @@ ACTIONS['cm-create'] = async () => {
     btn.innerHTML = `<span class="spinner"></span>${esc(t('instance_creating'))}`;
   }
   const defaultName = `${mcVersion} ${loader === 'vanilla' ? '' : loaderLabel(loader)}`.trim();
+  const iconEl = $('#cm-icon');
+  const icon = iconEl ? iconEl.value.trim() : '';
   let inst = null;
   try {
-    inst = await api.instances.create({ name: nameEl.value.trim() || defaultName, mcVersion, loader, loaderVersion });
+    inst = await api.instances.create({ name: nameEl.value.trim() || defaultName, mcVersion, loader, loaderVersion, icon: icon || undefined });
     setActiveInstance(inst.id, true);
     S.task = null;
     await api.mc.install({ instanceId: inst.id, taskId: 'install-' + inst.id });
@@ -770,20 +942,37 @@ function modsLoaderOf(inst) {
   return ['fabric', 'forge', 'neoforge', 'quilt'].includes(tpe) ? tpe : null;
 }
 
+const MOD_TYPE_KEYS = { mod: 'mods_type_mod', modpack: 'mods_type_modpack', resourcepack: 'mods_type_resourcepack', shader: 'mods_type_shader' };
+
+async function modsLoadRegistry() {
+  const inst = modsInstance();
+  if (!inst) {
+    S.mods.registry = new Set();
+    return;
+  }
+  try {
+    const keys = await api.mods.registry(inst.id);
+    S.mods.registry = new Set(keys || []);
+  } catch {
+    S.mods.registry = new Set();
+  }
+  refreshModsResults();
+}
+
 function renderMods() {
   const inst = modsInstance();
   const M = S.mods;
   const opts = S.instances.map((i) => `<option value="${esc(i.id)}" ${inst && i.id === inst.id ? 'selected' : ''}>${esc(i.name)} (${esc(i.mcVersion)}${i.loader && i.loader.type !== 'vanilla' ? ', ' + esc(loaderLabel(i.loader.type)) : ''})</option>`).join('');
   const loader = modsLoaderOf(inst);
-  const modpackMode = M.source !== 'curseforge' && (M.projectType || 'mod') === 'modpack';
+  const isCf = M.source === 'curseforge';
+  const pt = isCf ? 'mod' : M.projectType || 'mod';
+  const noLoaderOk = !isCf && pt !== 'mod';
   let body = '';
   if (!inst) {
     body = `<div class="empty"><b>${esc(t('home_no_instances'))}</b><button class="btn primary" style="margin-top:12px" data-act="home-create">${esc(t('home_create_instance'))}</button></div>`;
-  } else if (!loader && !modpackMode) {
+  } else if (!loader && !noLoaderOk) {
     body = `<div class="empty"><b>${esc(t('mods_no_loader'))}</b><button class="btn primary" style="margin-top:12px" data-act="inst-new">+ ${esc(t('instances_new'))}</button></div>`;
   } else {
-    const isCf = M.source === 'curseforge';
-    const pt = isCf ? 'mod' : M.projectType || 'mod';
     body = `<div class="mods-layout">
       <div>
         <div class="card tight" style="margin-bottom:12px">
@@ -792,12 +981,17 @@ function renderMods() {
               <button class="btn sm ${!isCf ? 'active-tab' : ''}" data-act="mods-source" data-source="modrinth">Modrinth</button>
               <button class="btn sm ${isCf ? 'active-tab' : ''}" data-act="mods-source" data-source="curseforge">CurseForge</button>
             </div>
-            ${!isCf ? `<div class="tabs">
-              <button class="btn sm ${pt === 'mod' ? 'active-tab' : ''}" data-act="mods-type" data-type="mod">${esc(t('mods_type_mod'))}</button>
-              <button class="btn sm ${pt === 'modpack' ? 'active-tab' : ''}" data-act="mods-type" data-type="modpack">${esc(t('mods_type_modpack'))}</button>
+            ${
+              !isCf
+                ? `<div class="tabs">
+              ${['mod', 'modpack', 'resourcepack', 'shader']
+                .map((tp) => `<button class="btn sm ${pt === tp ? 'active-tab' : ''}" data-act="mods-type" data-type="${tp}">${esc(t(MOD_TYPE_KEYS[tp]))}</button>`)
+                .join('')}
             </div>
             <div class="spacer"></div>
-            <button class="btn sm" data-act="mods-import-mrpack">${esc(t('mods_import_mrpack'))}</button>` : ''}
+            <button class="btn sm" data-act="mods-import-mrpack">${esc(t('mods_import_mrpack'))}</button>`
+                : ''
+            }
           </div>
           <div class="row">
             <input id="mods-q" class="input" placeholder="${esc(t(pt === 'modpack' ? 'mods_search_placeholder_pack' : 'mods_search_placeholder'))}" value="${esc(M.query || '')}" />
@@ -809,7 +1003,11 @@ function renderMods() {
         <div id="mods-results">${modsResultsHTML()}</div>
       </div>
       <div class="card tight">
-        <h3 class="section-title">${esc(t('mods_installed_title'))}</h3>
+        <div class="row" style="margin-bottom:10px">
+          <h3 class="section-title" style="margin:0">${esc(t('mods_installed_title'))}</h3>
+          <div class="spacer"></div>
+          <button class="btn sm ghost" data-act="mods-update-all">${esc(t('mods_update_all'))}</button>
+        </div>
         <div class="installed-list" id="mods-installed-list"><div class="hint">${esc(t('loading'))}</div></div>
         <button class="btn sm" style="width:100%" data-act="mods-open-folder">${esc(t('mods_open_folder'))}</button>
       </div>
@@ -828,6 +1026,7 @@ function renderMods() {
       S.mods.total = 0;
       S.mods.searched = false;
       S.mods.error = null;
+      S.mods.registry = new Set();
       renderMods();
     });
   }
@@ -837,7 +1036,10 @@ function renderMods() {
       if (e.key === 'Enter') modsSearch(true);
     });
   }
-  if (inst && (loader || modpackMode)) modsLoadInstalled();
+  if (inst && (loader || noLoaderOk)) {
+    modsLoadRegistry();
+    modsLoadInstalled();
+  }
 }
 
 function cfNoKeyHTML() {
@@ -859,14 +1061,21 @@ function modsResultsHTML() {
   const items = M.hits
     .map((h) => {
       const busy = M.installingId === String(h.id);
+      const src = h.source || M.source;
+      const installed = M.registry && M.registry.has(`${src}:${h.id}`);
+      const typeBadge = h.projectType && h.projectType !== 'mod' && MOD_TYPE_KEYS[h.projectType] ? ` <span class="badge dim">${esc(t(MOD_TYPE_KEYS[h.projectType]))}</span>` : '';
       return `<div class="card tight mod-item">
         <div class="mod-icon">${h.icon ? `<img src="${esc(h.icon)}" alt="" />` : esc((h.title || '?')[0])}</div>
         <div class="mod-body">
-          <div class="mod-title">${esc(h.title)}${h.projectType === 'modpack' ? ` <span class="badge dim">${esc(t('mods_type_modpack'))}</span>` : ''}</div>
+          <div class="mod-title">${esc(h.title)}${typeBadge}</div>
           <div class="mod-desc">${esc(h.description || '')}</div>
           <div class="mod-meta"><span>${esc(t('mods_author', { author: h.author || '?' }))}</span><span>${Number(h.downloads || 0).toLocaleString()} ${esc(t('downloads'))}</span></div>
         </div>
-        <button class="btn primary sm" data-act="mods-install" data-id="${esc(h.id)}" ${busy ? 'disabled' : ''}>${busy ? '<span class="spinner"></span>' : esc(t('mods_install'))}</button>
+        ${
+          installed
+            ? `<button class="btn sm" disabled>✓ ${esc(t('mods_installed_badge'))}</button>`
+            : `<button class="btn primary sm" data-act="mods-install" data-id="${esc(h.id)}" ${busy ? 'disabled' : ''}>${busy ? '<span class="spinner"></span>' : esc(t('mods_install'))}</button>`
+        }
       </div>`;
     })
     .join('');
@@ -890,12 +1099,31 @@ ACTIONS['mods-source'] = (el) => {
   renderMods();
 };
 ACTIONS['mods-type'] = (el) => {
-  S.mods.projectType = el.dataset.type === 'modpack' ? 'modpack' : 'mod';
+  const tpe = el.dataset.type;
+  S.mods.projectType = ['mod', 'modpack', 'resourcepack', 'shader'].includes(tpe) ? tpe : 'mod';
   S.mods.hits = [];
   S.mods.total = 0;
   S.mods.searched = false;
   S.mods.error = null;
   renderMods();
+};
+ACTIONS['mods-update-all'] = async () => {
+  const inst = modsInstance();
+  if (!inst) return;
+  S.task = null;
+  const taskId = 'mods-update-' + Date.now();
+  try {
+    const res = await api.mods.updateAll({ instanceId: inst.id, taskId });
+    S.task = null;
+    const updated = (res && res.updated) || [];
+    if (updated.length) toast(t('mods_updated_toast', { list: updated.join(', ') }), 'ok');
+    else toast(t('mods_up_to_date'), 'ok');
+    await modsLoadRegistry();
+    await modsLoadInstalled();
+  } catch (e) {
+    S.task = null;
+    toast(errMsg(e), 'err');
+  }
 };
 ACTIONS['mods-search-btn'] = () => modsSearch(true);
 ACTIONS['mods-more'] = () => modsSearch(false);
@@ -926,8 +1154,8 @@ ACTIONS['mods-import-mrpack'] = async () => {
 async function modsSearch(reset) {
   const inst = modsInstance();
   const loader = modsLoaderOf(inst);
-  const modpackMode = S.mods.source !== 'curseforge' && (S.mods.projectType || 'mod') === 'modpack';
-  if (!inst || (!loader && !modpackMode)) return;
+  const ptype = S.mods.source === 'curseforge' ? 'mod' : S.mods.projectType || 'mod';
+  if (!inst || (!loader && ptype === 'mod')) return;
   const q = $('#mods-q');
   if (q) S.mods.query = q.value;
   if (S.mods.source === 'curseforge' && !String(S.settings.curseforgeKey || '').trim()) {
@@ -948,7 +1176,7 @@ async function modsSearch(reset) {
       mcVersion: inst.mcVersion,
       loader,
       offset,
-      projectType: S.mods.source === 'curseforge' ? 'mod' : S.mods.projectType || 'mod',
+      projectType: ptype,
     });
     S.mods.hits = reset ? r.hits : S.mods.hits.concat(r.hits);
     S.mods.total = r.total;
@@ -976,9 +1204,10 @@ async function modsLoadInstalled() {
     return;
   }
   el.innerHTML = list
-    .map(
-      (m) => `<div class="installed-item"><span class="fn" title="${esc(m.name)}">${esc(m.name)}</span><span class="sz">${esc(fmtBytes(m.size))}</span><button class="x-btn" data-act="mods-remove" data-name="${esc(m.name)}" title="${esc(t('remove'))}">✕</button></div>`
-    )
+    .map((m) => {
+      const sub = [m.version, m.authors].filter(Boolean).join(' · ');
+      return `<div class="installed-item"><div class="meta"><span class="installed-title" title="${esc(m.name)}">${esc(m.title || m.name)}</span>${sub ? `<span class="installed-sub">${esc(sub)}</span>` : ''}</div><span class="sz">${esc(fmtBytes(m.size))}</span><button class="x-btn" data-act="mods-remove" data-name="${esc(m.name)}" title="${esc(t('remove'))}">✕</button></div>`;
+    })
     .join('');
 }
 
@@ -988,6 +1217,7 @@ ACTIONS['mods-remove'] = async (el) => {
   try {
     await api.mods.remove({ instanceId: inst.id, fileName: el.dataset.name });
     modsLoadInstalled();
+    modsLoadRegistry();
   } catch (e) {
     toast(errMsg(e), 'err');
   }
@@ -996,8 +1226,8 @@ ACTIONS['mods-remove'] = async (el) => {
 ACTIONS['mods-install'] = async (el) => {
   const inst = modsInstance();
   const loader = modsLoaderOf(inst);
-  const modpackMode = S.mods.source !== 'curseforge' && (S.mods.projectType || 'mod') === 'modpack';
-  if (!inst || (!loader && !modpackMode) || S.mods.installingId) return;
+  const ptype = S.mods.source === 'curseforge' ? 'mod' : S.mods.projectType || 'mod';
+  if (!inst || (!loader && ptype === 'mod') || S.mods.installingId) return;
   const id = el.dataset.id;
   const hit = S.mods.hits.find((h) => String(h.id) === String(id));
   S.mods.installingId = String(id);
@@ -1005,7 +1235,7 @@ ACTIONS['mods-install'] = async (el) => {
   S.task = null;
   const taskId = 'mod-' + Date.now();
   try {
-    const res = await api.mods.install({ source: S.mods.source, id: hit ? hit.id : id, instanceId: inst.id, taskId });
+    const res = await api.mods.install({ source: S.mods.source, id: hit ? hit.id : id, instanceId: inst.id, taskId, projectType: ptype, title: hit ? hit.title : '' });
     S.task = null;
     S.mods.installingId = null;
     if (res && res.modpack) {
@@ -1016,7 +1246,7 @@ ACTIONS['mods-install'] = async (el) => {
       toast(t('mods_installed_toast', { list }), 'ok');
       modsLoadInstalled();
     }
-    refreshModsResults();
+    await modsLoadRegistry();
   } catch (e) {
     S.task = null;
     S.mods.installingId = null;
@@ -1103,6 +1333,10 @@ ACTIONS['skins-choose'] = async () => {
     if (!res) return;
     await applySkinToPreview(res);
     toast(t('skins_local_set'), 'ok');
+    if (S.skins.accountId) {
+      delete avatarCache[S.skins.accountId];
+      loadAvatars();
+    }
     renderSkins();
   } catch (e) {
     toast(errMsg(e), 'err');
@@ -1112,6 +1346,10 @@ ACTIONS['skins-clear'] = async () => {
   try {
     const res = await api.skins.clearLocal(S.skins.accountId);
     await applySkinToPreview(res);
+    if (S.skins.accountId) {
+      delete avatarCache[S.skins.accountId];
+      loadAvatars();
+    }
     renderSkins();
   } catch (e) {
     toast(errMsg(e), 'err');
@@ -1122,6 +1360,10 @@ ACTIONS['skins-upload'] = async () => {
     const res = await api.skins.uploadMojang({ accountId: S.skins.accountId, model: (S.skins.skin && S.skins.skin.model) || 'classic' });
     toast(t('skins_uploaded'), 'ok');
     await applySkinToPreview(res);
+    if (S.skins.accountId) {
+      delete avatarCache[S.skins.accountId];
+      loadAvatars();
+    }
     renderSkins();
   } catch (e) {
     const m = errMsg(e);
@@ -1138,14 +1380,15 @@ function renderServers() {
     .map(
       (s, i) => `<div class="card tight server-item" data-idx="${i}">
         <div class="server-main">
-          <div class="server-name">${esc(s.name || s.address)}</div>
-          <div class="server-addr mono">${esc(s.address)}</div>
+          <div class="server-name">${esc(s.name || maskAddr(s.address))}</div>
+          <div class="server-addr mono">${esc(maskAddr(s.address))}</div>
           <div class="server-motd" data-motd="${i}"></div>
         </div>
         <div class="server-status" data-srv-status="${i}">${srvStatusHTML(s.address)}</div>
         <div class="row" style="gap:4px">
+          <button class="btn sm primary" data-act="servers-play" data-addr="${esc(s.address)}">${esc(t('servers_play'))}</button>
           <button class="btn sm ghost" data-act="servers-ping" data-addr="${esc(s.address)}">${esc(t('servers_ping'))}</button>
-          <button class="btn sm ghost" data-act="servers-copy" data-addr="${esc(s.address)}">${esc(t('copy'))}</button>
+          ${streamerOn() ? '' : `<button class="btn sm ghost" data-act="servers-copy" data-addr="${esc(s.address)}">${esc(t('copy'))}</button>`}
           <button class="btn sm danger" data-act="servers-remove" data-addr="${esc(s.address)}">${esc(t('remove'))}</button>
         </div>
       </div>`
@@ -1203,7 +1446,7 @@ function refreshServerRow(addr) {
   const p = S.servers[addr];
   if (st) st.innerHTML = srvStatusHTML(addr);
   const motd = $(`[data-motd="${idx}"]`);
-  if (motd) motd.textContent = p && p.online && p.description ? p.description.replace(/\s+/g, ' ').trim() : '';
+  if (motd) motd.textContent = !streamerOn() && p && p.online && p.description ? p.description.replace(/\s+/g, ' ').trim() : '';
 }
 
 async function saveServers(list) {
@@ -1235,6 +1478,15 @@ ACTIONS['servers-remove'] = async (el) => {
   renderServers();
 };
 ACTIONS['servers-ping'] = (el) => srvPing(el.dataset.addr, true);
+ACTIONS['servers-play'] = (el) => {
+  const raw = String(el.dataset.addr || '').trim();
+  const m = raw.match(/^(.*):(\d+)$/);
+  const host = m ? m[1] : raw;
+  const port = m ? parseInt(m[2], 10) : 25565;
+  if (!host) return;
+  go('home');
+  launchActive({ host, port });
+};
 ACTIONS['servers-copy'] = async (el) => {
   if (await copyText(el.dataset.addr)) toast(t('copied'), 'ok');
 };
@@ -1275,7 +1527,7 @@ async function renderLogs() {
       text = await api.logs.latest({ instanceId: inst.id, lines: 500 });
     } catch {}
   }
-  S.logs.text = text || '';
+  S.logs.text = streamerOn() ? maskLogText(text || '') : text || '';
   const opts = S.instances.map((i) => `<option value="${esc(i.id)}" ${i.id === inst.id ? 'selected' : ''}>${esc(i.name)}</option>`).join('');
   const crashList = crashes.length
     ? crashes
@@ -1404,6 +1656,12 @@ function renderSettings() {
           <div><div class="set-label">${esc(t('settings_sound_clicks'))}</div></div>
           <div class="set-control"><label class="toggle" style="justify-content:flex-end"><input type="checkbox" id="set-sound" ${s.sound ? 'checked' : ''}/><span class="track"></span></label></div>
         </div>
+        <div class="set-row">
+          <div><div class="set-label">${esc(t('settings_accent'))}</div></div>
+          <div class="set-control"><div class="accent-row">${['violet', 'blue', 'emerald', 'red']
+            .map((a) => `<button class="accent-dot a-${a} ${(s.accent || 'violet') === a ? 'selected' : ''}" data-act="set-accent" data-accent="${a}" title="${esc(t('accent_' + a))}"></button>`)
+            .join('')}</div></div>
+        </div>
         <div style="margin-top:14px">
           <div class="set-label" style="margin-bottom:8px">${esc(t('settings_wallpaper'))}</div>
           <div class="wp-grid">${wpTiles}${customTile}</div>
@@ -1430,6 +1688,21 @@ function renderSettings() {
         <div class="set-row">
           <div><div class="set-label">${esc(t('settings_isolation'))}</div><div class="set-sub">${esc(t('settings_isolation_hint'))}</div></div>
           <div class="set-control"><label class="toggle" style="justify-content:flex-end"><input type="checkbox" id="set-isolation" ${s.isolation !== false ? 'checked' : ''}/><span class="track"></span></label></div>
+        </div>
+        <div class="set-row">
+          <div><div class="set-label">${esc(t('settings_minimize'))}</div></div>
+          <div class="set-control"><select id="set-minimize" class="select">
+            <option value="taskbar" ${(s.minimizeOnLaunch || 'taskbar') === 'taskbar' ? 'selected' : ''}>${esc(t('settings_minimize_opt'))}</option>
+            <option value="tray" ${s.minimizeOnLaunch === 'tray' ? 'selected' : ''}>${esc(t('settings_minimize_opt_tray'))}</option>
+          </select></div>
+        </div>
+        <div class="set-row">
+          <div><div class="set-label">${esc(t('settings_fps_overlay'))}</div><div class="set-sub">${esc(t('settings_fps_hint'))}</div></div>
+          <div class="set-control"><label class="toggle" style="justify-content:flex-end"><input type="checkbox" id="set-fps" ${s.fpsOverlay !== false ? 'checked' : ''}/><span class="track"></span></label></div>
+        </div>
+        <div class="set-row">
+          <div><div class="set-label">${esc(t('settings_streamer'))}</div><div class="set-sub">${esc(t('settings_streamer_hint'))}</div></div>
+          <div class="set-control"><label class="toggle" style="justify-content:flex-end"><input type="checkbox" id="set-streamer" ${s.streamerMode ? 'checked' : ''}/><span class="track"></span></label></div>
         </div>
       </div>
       <div class="card">
@@ -1481,6 +1754,24 @@ function renderSettings() {
         <button class="btn sm" data-act="ms-portal">${esc(t('acc_ms_link'))}</button>
       </div>
       <div class="card">
+        <h3 class="section-title">${esc(t('settings_discord'))}</h3>
+        <div class="set-row">
+          <div><div class="set-label">${esc(t('settings_discord_rpc'))}</div></div>
+          <div class="set-control"><label class="toggle" style="justify-content:flex-end"><input type="checkbox" id="set-discordrpc" ${s.discordRpc !== false ? 'checked' : ''}/><span class="track"></span></label></div>
+        </div>
+        <div class="field" style="margin-top:12px"><label>${esc(t('settings_discord_id'))}</label><input id="set-discordid" class="input" value="${esc(s.discordClientId || '')}" placeholder="123456789012345678" autocomplete="off" spellcheck="false" /></div>
+        <div class="hint">${esc(t('settings_discord_hint'))}</div>
+      </div>
+      <div class="card">
+        <h3 class="section-title">${esc(t('settings_backups'))}</h3>
+        <div class="set-row">
+          <div><div class="set-label">${esc(t('settings_backups_auto'))}</div><div class="set-sub">${esc(t('settings_backups_hint'))}</div></div>
+          <div class="set-control"><label class="toggle" style="justify-content:flex-end"><input type="checkbox" id="set-autobackup" ${s.autoBackup !== false ? 'checked' : ''}/><span class="track"></span></label></div>
+        </div>
+        <div class="row" style="margin:12px 0 10px"><button class="btn sm" data-act="backup-now">${esc(t('settings_backup_now'))}</button></div>
+        <div id="backup-list"><div class="hint">${esc(t('loading'))}</div></div>
+      </div>
+      <div class="card">
         <h3 class="section-title">${esc(t('settings_data'))}</h3>
         <div class="row"><button class="btn sm" data-act="open-data">${esc(t('settings_open_data'))}</button></div>
         <div class="hint" style="margin-top:10px">${esc(t('settings_about_version', { version: S.version }))}</div>
@@ -1489,6 +1780,32 @@ function renderSettings() {
   </div>`;
   bindSettings();
   loadJavaList();
+  loadBackups();
+}
+
+async function loadBackups() {
+  const el = $('#backup-list');
+  if (!el) return;
+  let list = [];
+  try {
+    list = await api.backups.list();
+  } catch {}
+  S.backups = list || [];
+  const cur = $('#backup-list');
+  if (!cur) return;
+  if (!list.length) {
+    cur.innerHTML = `<div class="hint">${esc(t('settings_backups_none'))}</div>`;
+    return;
+  }
+  cur.innerHTML = list
+    .map((b) => {
+      let dateStr = '';
+      try {
+        dateStr = new Date(b.time).toLocaleString();
+      } catch {}
+      return `<div class="backup-item"><div class="info"><span class="bname" title="${esc(b.name)}">${esc(dateStr || b.name)}</span><span class="bsub">${esc(fmtBytes(b.size))}</span></div><button class="btn sm" data-act="backup-restore" data-name="${esc(b.name)}" data-date="${esc(dateStr)}">${esc(t('backup_restore'))}</button><button class="btn sm danger" data-act="backup-delete" data-name="${esc(b.name)}">${esc(t('instance_delete'))}</button></div>`;
+    })
+    .join('');
 }
 
 function bindSettings() {
@@ -1550,7 +1867,70 @@ function bindSettings() {
     S.settings.msClientId = e.target.value.trim();
     await api.settings.set({ msClientId: S.settings.msClientId });
   });
+  on('#set-minimize', 'change', async (e) => {
+    S.settings.minimizeOnLaunch = e.target.value === 'tray' ? 'tray' : 'taskbar';
+    await api.settings.set({ minimizeOnLaunch: S.settings.minimizeOnLaunch });
+  });
+  on('#set-fps', 'change', async (e) => {
+    S.settings.fpsOverlay = e.target.checked;
+    await api.settings.set({ fpsOverlay: e.target.checked });
+  });
+  on('#set-streamer', 'change', async (e) => {
+    S.settings.streamerMode = e.target.checked;
+    await api.settings.set({ streamerMode: e.target.checked });
+    updateAccountChip();
+    renderSettings();
+  });
+  on('#set-discordrpc', 'change', async (e) => {
+    S.settings.discordRpc = e.target.checked;
+    await api.settings.set({ discordRpc: e.target.checked });
+  });
+  on('#set-discordid', 'change', async (e) => {
+    S.settings.discordClientId = e.target.value.trim();
+    await api.settings.set({ discordClientId: S.settings.discordClientId });
+  });
+  on('#set-autobackup', 'change', async (e) => {
+    S.settings.autoBackup = e.target.checked;
+    await api.settings.set({ autoBackup: e.target.checked });
+  });
 }
+
+ACTIONS['set-accent'] = async (el) => {
+  const accent = ['violet', 'blue', 'emerald', 'red'].includes(el.dataset.accent) ? el.dataset.accent : 'violet';
+  S.settings.accent = accent;
+  applyAccent();
+  await api.settings.set({ accent });
+  renderSettings();
+};
+ACTIONS['backup-now'] = async () => {
+  try {
+    const b = await api.backups.create();
+    if (b) toast(t('backup_created') + ': ' + b.name, 'ok');
+    else toast(t('backup_nothing'), 'err');
+    loadBackups();
+  } catch (e) {
+    toast(errMsg(e), 'err');
+  }
+};
+ACTIONS['backup-restore'] = async (el) => {
+  if (S.game.state === 'running') return;
+  const ok = await confirmModal(t('backup_restore'), t('backup_restore_confirm', { date: el.dataset.date || el.dataset.name }), t('backup_restore'), true);
+  if (!ok) return;
+  try {
+    await api.backups.restore(el.dataset.name);
+    toast(t('backup_restored'), 'ok');
+  } catch (e) {
+    toast(errMsg(e), 'err');
+  }
+};
+ACTIONS['backup-delete'] = async (el) => {
+  try {
+    await api.backups.remove(el.dataset.name);
+    loadBackups();
+  } catch (e) {
+    toast(errMsg(e), 'err');
+  }
+};
 
 ACTIONS['set-wp'] = async (el) => {
   const wp = el.dataset.wp;
@@ -1660,8 +2040,8 @@ function renderAccountsModal() {
   const list = S.accounts
     .map(
       (a) => `<div class="acc-item ${a.id === S.activeId ? 'active' : ''}">
-        <div class="avatar">${esc((a.username || '?')[0])}</div>
-        <div class="who"><div class="nm">${esc(a.username)}</div><div class="tp">${esc(t('acc_' + a.type))}${a.id === S.activeId ? ' • ' + esc(t('acc_active')) : ''}</div></div>
+        ${avatarHTML(a)}
+        <div class="who"><div class="nm">${esc(maskName(a.username))}</div><div class="tp">${esc(t('acc_' + a.type))}${a.id === S.activeId ? ' • ' + esc(t('acc_active')) : ''}</div></div>
         ${a.id !== S.activeId ? `<button class="btn sm" data-act="acc-use" data-id="${esc(a.id)}">${esc(t('acc_switch'))}</button>` : ''}
         <button class="btn sm danger" data-act="acc-logout" data-id="${esc(a.id)}">${esc(t('acc_logout'))}</button>
       </div>`
@@ -1923,9 +2303,14 @@ function bindApiEvents() {
     if (p.state === 'running') {
       const wasLaunching = S.game.state === 'launching';
       S.game = { state: 'running', instanceId: p.instanceId, tail: [] };
-      if (wasLaunching && S.settings.minimizeOnLaunch === 'taskbar') {
+      if (wasLaunching) {
         const inst = activeInstance();
-        if (!inst || inst.id === p.instanceId) api.window.minimize();
+        if (!inst || inst.id === p.instanceId) {
+          if (S.settings.minimizeOnLaunch === 'tray') api.window.hide();
+          else api.window.minimize();
+        }
+        const launched = S.instances.find((i) => i.id === p.instanceId);
+        notify('CBlauncher', `${t('home_running')}${launched ? ': ' + launched.name : ''}`);
       }
       if (S.view === 'home') renderHomeDynamic();
     } else if (p.state === 'exited') {
@@ -1937,8 +2322,13 @@ function bindApiEvents() {
         return;
       }
       S.game = { state: 'exited', code: p.code, crash: p.crash || null, tail: p.tail || [], instanceId: p.instanceId };
-      if (p.crash) toast(t('home_crashed'), 'err');
-      else toast(t('home_exited', { code: p.code }), p.code === 0 ? 'ok' : 'err');
+      if (p.crash) {
+        toast(t('home_crashed'), 'err');
+        notify('CBlauncher', t('home_crashed'));
+      } else {
+        toast(t('home_exited', { code: p.code }), p.code === 0 ? 'ok' : 'err');
+        notify('CBlauncher', t('home_exited', { code: p.code }));
+      }
       if (S.view === 'home') renderHomeDynamic();
       if (S.view === 'logs') renderLogs();
     } else if (p.state === 'error') {
@@ -1952,6 +2342,7 @@ function bindApiEvents() {
     S.accounts = p.accounts || [];
     S.activeId = p.activeId || null;
     updateAccountChip();
+    loadAvatars();
   });
   api.on('update:status', (p) => {
     const prev = S.update ? S.update.state : 'idle';
@@ -1987,6 +2378,7 @@ async function boot() {
   try {
     S.wallpaper = (await api.app.wallpaper()) || S.wallpaper;
   } catch {}
+  applyAccent();
   applyBackground();
   try {
     S.update = (await api.updater.state()) || { state: 'idle' };

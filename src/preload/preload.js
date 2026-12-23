@@ -17,6 +17,13 @@ const api = {
     minimize: invoke('window:minimize'),
     maximize: invoke('window:maximize'),
     close: invoke('window:close'),
+    hide: invoke('window:hide'),
+  },
+  backups: {
+    list: invoke('backups:list'),
+    create: invoke('backups:create'),
+    restore: invoke('backups:restore'),
+    remove: invoke('backups:delete'),
   },
   settings: {
     set: invoke('settings:set'),
@@ -56,6 +63,8 @@ const api = {
     search: invoke('mods:search'),
     install: invoke('mods:install'),
     installed: invoke('mods:installed'),
+    registry: invoke('mods:registry'),
+    updateAll: invoke('mods:updateAll'),
     remove: invoke('mods:remove'),
     openFolder: invoke('mods:openFolder'),
     importMrpack: invoke('mods:importMrpack'),

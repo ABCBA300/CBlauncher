@@ -172,4 +172,111 @@ function prepareForLaunch(gameDir) {
   } catch {}
 }
 
-module.exports = { prepareForLaunch, syncOptionsAfterExit, ensureSavesLink, sharedRoot };
+// ---------------- World backups ----------------
+
+const AdmZip = require('adm-zip');
+const MAX_BACKUPS = 10;
+
+function backupsDir() {
+  return ensureDir(path.join(dirs.root(), 'backups'));
+}
+
+function listBackups() {
+  let ents = [];
+  try {
+    ents = fs.readdirSync(backupsDir());
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const name of ents) {
+    if (!name.endsWith('.zip')) continue;
+    try {
+      const st = fs.statSync(path.join(backupsDir(), name));
+      out.push({ name, size: st.size, time: st.mtimeMs });
+    } catch {}
+  }
+  out.sort((a, b) => b.time - a.time);
+  return out;
+}
+
+function addDirToZip(zip, dir, rel) {
+  let ents = [];
+  try {
+    ents = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const ent of ents) {
+    const p = path.join(dir, ent.name);
+    const r = rel ? `${rel}/${ent.name}` : ent.name;
+    if (ent.isDirectory()) addDirToZip(zip, p, r);
+    else {
+      try {
+        zip.addFile(r, fs.readFileSync(p));
+      } catch {}
+    }
+  }
+}
+
+function createBackup() {
+  const savesDir = path.join(sharedRoot(), 'saves');
+  if (!fs.existsSync(savesDir)) return null;
+  let ents = [];
+  try {
+    ents = fs.readdirSync(savesDir);
+  } catch {
+    return null;
+  }
+  if (!ents.length) return null;
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}`;
+  const name = `backup-${stamp}.zip`;
+  const zip = new AdmZip();
+  addDirToZip(zip, savesDir, '');
+  const dest = path.join(backupsDir(), name);
+  zip.writeZip(dest);
+  const list = listBackups();
+  for (const b of list.slice(MAX_BACKUPS)) {
+    try {
+      fs.unlinkSync(path.join(backupsDir(), b.name));
+    } catch {}
+  }
+  let size = 0;
+  try {
+    size = fs.statSync(dest).size;
+  } catch {}
+  return { name, size, time: Date.now() };
+}
+
+function restoreBackup(name) {
+  const safe = path.basename(String(name || ''));
+  const src = path.join(backupsDir(), safe);
+  if (!fs.existsSync(src)) throw new Error('Backup not found');
+  const zip = new AdmZip(src);
+  const savesDir = sharedSaves();
+  for (const ent of fs.readdirSync(savesDir)) {
+    try {
+      fs.rmSync(path.join(savesDir, ent), { recursive: true, force: true });
+    } catch {}
+  }
+  for (const e of zip.getEntries()) {
+    if (e.isDirectory) continue;
+    const rel = e.entryName.replace(/\\/g, '/');
+    if (rel.includes('..') || rel.startsWith('/')) continue;
+    const out = path.join(savesDir, rel);
+    fs.mkdirSync(path.dirname(out), { recursive: true });
+    fs.writeFileSync(out, e.getData());
+  }
+  return true;
+}
+
+function deleteBackup(name) {
+  const safe = path.basename(String(name || ''));
+  const p = path.join(backupsDir(), safe);
+  if (fs.existsSync(p)) fs.unlinkSync(p);
+  return listBackups();
+}
+
+module.exports = { prepareForLaunch, syncOptionsAfterExit, ensureSavesLink, sharedRoot, listBackups, createBackup, restoreBackup, deleteBackup };

@@ -6,6 +6,8 @@ const auth = require('./auth');
 const ipc = require('./ipc');
 const updater = require('./updater');
 const launch = require('./launch');
+const tray = require('./tray');
+const overlay = require('./overlay');
 
 const args = process.argv.slice(1);
 
@@ -136,7 +138,9 @@ if (!gotLock && !smoke) {
       smokeLog('updater ready');
       Menu.setApplicationMenu(null);
       smokeLog('menu ready');
+      overlay.registerHandler();
       createWindow();
+      if (!smoke) tray.create(() => mainWindow);
       smokeLog('window created');
     } catch (e) {
       smokeLog('whenReady error', e && e.stack ? e.stack : String(e));
@@ -151,8 +155,15 @@ if (!gotLock && !smoke) {
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
       mainWindow.focus();
     }
+  });
+
+  app.on('before-quit', () => {
+    try {
+      require('./integration').stopped();
+    } catch {}
   });
 
   app.on('window-all-closed', () => {

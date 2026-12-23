@@ -20,7 +20,13 @@ function saveJson(file, data) {
 const DEFAULTS = {
   language: null,
   wallpaper: 'preset:nebula',
+  accent: 'violet',
   sound: true,
+  streamerMode: false,
+  autoBackup: true,
+  fpsOverlay: true,
+  discordRpc: true,
+  discordClientId: '',
   ramMb: 4096,
   width: 854,
   height: 480,

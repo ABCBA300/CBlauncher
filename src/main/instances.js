@@ -42,13 +42,14 @@ function listInstances() {
   return out;
 }
 
-function createInstance({ name, mcVersion, loader, loaderVersion, versionId }) {
+function createInstance({ name, mcVersion, loader, loaderVersion, versionId, icon }) {
   const id = crypto.randomBytes(4).toString('hex');
   const dir = instanceDir(id);
   ensureDir(dir);
   const meta = {
     id,
     name: String(name || mcVersion || 'Instance').slice(0, 60),
+    icon: String(icon || '').slice(0, 8) || undefined,
     mcVersion: String(mcVersion),
     loader: { type: loader || 'vanilla', version: loaderVersion || null },
     versionId: versionId || null,
@@ -61,8 +62,8 @@ function createInstance({ name, mcVersion, loader, loaderVersion, versionId }) {
 function updateInstance(id, patch) {
   const meta = getInstance(id);
   if (!meta) throw new Error('Instance not found');
-  const allowed = ['name', 'versionId', 'loader', 'mcVersion'];
-  for (const k of allowed) if (k in patch) meta[k] = patch[k];
+  const allowed = ['name', 'versionId', 'loader', 'mcVersion', 'icon'];
+  for (const k of allowed) if (k in patch) meta[k] = k === 'icon' ? String(patch[k] || '').slice(0, 8) : patch[k];
   const dir = path.join(instancesDir(), id);
   fs.writeFileSync(path.join(dir, 'instance.json'), JSON.stringify(meta, null, 2));
   return meta;

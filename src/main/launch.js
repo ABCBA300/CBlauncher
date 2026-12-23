@@ -92,7 +92,7 @@ function status() {
   return current ? { running: true, instanceId: current.instanceId, startedAt: current.startedAt, pid: current.proc.pid } : { running: false };
 }
 
-async function launch(instanceId, taskId) {
+async function launch(instanceId, taskId, opts = {}) {
   if (current) {
     const e = new Error('Game is already running');
     e.code = 'GAME_RUNNING';
@@ -202,6 +202,9 @@ async function launch(instanceId, taskId) {
         .filter(Boolean)
         .map((a) => replaceVars(a, vars));
     }
+    if (opts && opts.server && opts.server.host) {
+      gameArgs.push('--server', String(opts.server.host), '--port', String(parseInt(opts.server.port, 10) || 25565));
+    }
     if (s.width && s.height && !gameArgs.includes('--width')) {
       gameArgs.push('--width', String(s.width), '--height', String(s.height));
     }
@@ -211,6 +214,12 @@ async function launch(instanceId, taskId) {
 
     // Shared worlds (saves junction) and game settings (options.txt) across instances
     shared.prepareForLaunch(gameDir);
+    if (s.autoBackup !== false) {
+      try {
+        const b = shared.createBackup();
+        if (b) t.set({ stage: 'backup', detail: b.name, current: 0, total: 0 });
+      } catch {}
+    }
 
     // 5. Spawn
     ensureDir(path.join(gameDir, 'logs'));
@@ -239,6 +248,9 @@ async function launch(instanceId, taskId) {
       try {
         out.end();
       } catch {}
+      try {
+        require('./integration').stopped();
+      } catch {}
       if (current === state) current = null;
       send('game:state', { state: 'error', instanceId, error: String(e.message || e), code: null });
     });
@@ -247,10 +259,16 @@ async function launch(instanceId, taskId) {
         out.end();
       } catch {}
       shared.syncOptionsAfterExit(gameDir);
+      try {
+        require('./integration').stopped();
+      } catch {}
       if (current === state) current = null;
       const crash = code === 0 ? null : findCrash(gameDir, startedAt);
       send('game:state', { state: 'exited', instanceId, code, crash, tail: state.tail.slice(-15) });
     });
+    try {
+      require('./integration').started(inst);
+    } catch {}
     send('game:state', { state: 'running', instanceId, pid: proc.pid, startedAt });
     return { pid: proc.pid };
   });
