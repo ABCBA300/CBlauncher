@@ -87,7 +87,3 @@ src/renderer/   интерфейс: index.html, css/style.css, js/app.js, js/ski
 scripts/        gen-icon.js, gen-test-skin.js, e2e.js
 .github/        workflow сборки и релиза
 ```
-
----
-
-Этот лаунчер был навайбкоден.

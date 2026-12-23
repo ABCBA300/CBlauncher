@@ -2,7 +2,7 @@
   "name": "cblauncher",
   "productName": "CBlauncher",
   "version": "1.0.0",
-  "description": "CBlauncher — a vibe-coded Minecraft launcher",
+  "description": "CBlauncher — a custom Minecraft launcher",
   "author": "CBlauncher",
   "license": "MIT",
   "private": true,
