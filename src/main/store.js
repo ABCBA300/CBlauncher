@@ -25,6 +25,7 @@ const DEFAULTS = {
   streamerMode: false,
   autoBackup: true,
   fpsOverlay: true,
+  overlayPos: null,
   discordRpc: true,
   discordClientId: '',
   ramMb: 4096,
