@@ -471,7 +471,7 @@ async function launchActive() {
   S.game = { state: 'launching' };
   if (S.view === 'home') renderHomeDynamic();
   try {
-    await api.game.launch(inst.id, 'launch-' + inst.id);
+    await api.game.launch({ instanceId: inst.id, taskId: 'launch-' + inst.id });
     if (S.game.state === 'launching') {
       S.game = { state: 'running', instanceId: inst.id };
       renderHomeDynamic();
@@ -724,7 +724,7 @@ ACTIONS['cm-create'] = async () => {
     inst = await api.instances.create({ name: nameEl.value.trim() || defaultName, mcVersion, loader, loaderVersion });
     setActiveInstance(inst.id, true);
     S.task = null;
-    await api.mc.install(inst.id, 'install-' + inst.id);
+    await api.mc.install({ instanceId: inst.id, taskId: 'install-' + inst.id });
     S.task = null;
     await refreshInstances();
     closeModal();
