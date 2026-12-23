@@ -14,6 +14,7 @@ const S = {
   view: 'home',
   lang: 'en',
   messages: {},
+  enMessages: {},
   task: null,
   game: { state: 'idle' },
   update: { state: 'idle' },
@@ -45,6 +46,7 @@ function esc(v) {
 
 function t(key, vars) {
   let str = S.messages[key];
+  if (str == null) str = S.enMessages[key];
   if (str == null) str = key;
   if (vars) {
     for (const k of Object.keys(vars)) str = str.split('{' + k + '}').join(String(vars[k]));
@@ -295,6 +297,12 @@ async function loadLocale(lang) {
   S.messages = r.messages || {};
   S.lang = r.lang || lang;
   document.documentElement.lang = S.lang;
+  if (S.lang !== 'en' && !Object.keys(S.enMessages).length) {
+    try {
+      const en = await api.i18n.get('en');
+      S.enMessages = en.messages || {};
+    } catch {}
+  }
 }
 
 /* ================= shell / nav ================= */
@@ -1345,8 +1353,12 @@ function updStatusText() {
       return t('settings_update_ready');
     case 'dev':
       return t('settings_update_dev');
-    case 'error':
-      return `${t('settings_update_error')}${u.error ? ': ' + u.error : ''}`;
+    case 'unconfigured':
+      return t('settings_update_unconfigured');
+    case 'error': {
+      const e = String(u.error || '').replace(/\s+/g, ' ').trim();
+      return `${t('settings_update_error')}${e ? ': ' + (e.length > 160 ? e.slice(0, 160) + '…' : e) : ''}`;
+    }
     default:
       return '';
   }
@@ -1450,7 +1462,7 @@ function renderSettings() {
           <div><div class="set-label">${esc(t('settings_auto_update'))}</div><div class="set-sub">${esc(t('settings_about_version', { version: S.version }))}</div></div>
           <div class="set-control"><label class="toggle" style="justify-content:flex-end"><input type="checkbox" id="set-autoupd" ${s.autoUpdate !== false ? 'checked' : ''}/><span class="track"></span></label></div>
         </div>
-        <div class="row" style="margin-top:12px">
+        <div class="row wrap" style="margin-top:12px">
           <button class="btn" data-act="update-check">${esc(t('settings_update_check'))}</button>
           <span class="hint" id="upd-status" style="flex:1">${esc(updStatusText())}</span>
         </div>

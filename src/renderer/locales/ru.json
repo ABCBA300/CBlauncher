@@ -29,7 +29,6 @@
   "back": "Назад",
   "load_more": "Показать ещё",
   "fatal_error": "Что-то пошло не так",
-
   "nav_home": "Главная",
   "nav_instances": "Экземпляры",
   "nav_mods": "Моды",
@@ -37,11 +36,9 @@
   "nav_servers": "Серверы",
   "nav_logs": "Логи",
   "nav_settings": "Настройки",
-
   "choose_language": "Выберите язык",
   "language_hint": "Потом можно сменить в настройках",
   "language": "Язык",
-
   "home_ready": "Готов к игре",
   "home_instance": "Экземпляр",
   "home_account": "Аккаунт",
@@ -72,7 +69,6 @@
   "home_stage_mod-download": "Загрузка мода",
   "home_stage_done": "Готово",
   "home_eta": "Осталось",
-
   "instances_title": "Экземпляры",
   "instances_new": "Новый экземпляр",
   "instances_import": "Импорт (.zip)",
@@ -101,7 +97,6 @@
   "instance_no_loader_versions": "Версии загрузчика не найдены",
   "instance_loading_versions": "Загрузка версий...",
   "instance_create_failed": "Не удалось создать экземпляр",
-
   "mods_title": "Моды",
   "mods_instance": "Экземпляр",
   "mods_type_mod": "Моды",
@@ -126,7 +121,6 @@
   "mods_search_first": "Введите запрос для поиска",
   "mods_author": "от {author}",
   "mods_mrpack_installed": "Модпак установлен: {name}",
-
   "skins_title": "Скины",
   "skins_account": "Аккаунт",
   "skins_choose": "Выбрать PNG-файл",
@@ -149,7 +143,6 @@
   "skins_upload_needs_file": "Сначала выберите локальный PNG-файл",
   "skins_bad_file": "Скин должен быть PNG 64x64 (или 64x32)",
   "skins_loading": "Загрузка скина...",
-
   "servers_title": "Серверы",
   "servers_add": "Добавить сервер",
   "servers_name": "Название",
@@ -165,7 +158,6 @@
   "servers_empty": "Серверов пока нет. Добавьте первый!",
   "servers_invalid": "Введите адрес сервера",
   "servers_already": "Этот сервер уже в списке",
-
   "logs_title": "Логи",
   "logs_instance": "Экземпляр",
   "logs_latest": "latest.log",
@@ -177,7 +169,6 @@
   "logs_view": "Открыть",
   "logs_back": "Назад к логу",
   "logs_copied": "Скопировано в буфер обмена",
-
   "settings_title": "Настройки",
   "settings_language": "Язык",
   "settings_appearance": "Внешний вид",
@@ -236,11 +227,11 @@
   "settings_update_ready": "Обновление готово — перезапустите для установки",
   "settings_update_restart": "Перезапустить и обновить",
   "settings_update_dev": "Обновления работают только в установленной сборке",
+  "settings_update_unconfigured": "Обновления не настроены: репозиторий GitHub ещё не указан",
   "settings_update_error": "Не удалось проверить обновления",
   "settings_auto_update": "Автопроверка обновлений",
   "settings_about_version": "CBlauncher {version}",
   "settings_saved": "Сохранено",
-
   "acc_title": "Аккаунты",
   "acc_add": "Добавить аккаунт",
   "acc_offline": "Офлайн",
@@ -274,12 +265,10 @@
   "acc_offline_note": "Офлайн-аккаунты работают без интернета.",
   "acc_elyby_note": "Используйте email и пароль аккаунта Ely.by.",
   "acc_ms_note": "Нужен свой Azure client ID (см. настройки).",
-
   "secret_title": "О CBlauncher",
   "secret_text1": "CBlauncher — кастомный лаунчер Minecraft: экземпляры, моды, скины, серверы и несколько аккаунтов в одном месте.",
   "secret_text2": "Этот лаунчер был навайбкоден.",
   "secret_text3": "Если вы нашли эту страницу — вы действительно копаете глубоко. Уважение.",
-
   "toast_saved": "Сохранено",
   "toast_error": "Что-то пошло не так",
   "toast_need_account": "Сначала добавьте аккаунт"

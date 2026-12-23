@@ -1,8 +1,20 @@
 const { app } = require('electron');
+const path = require('path');
+const fs = require('fs');
 const { send } = require('./events');
 
 let autoUpdater = null;
 let lastState = { state: 'idle' };
+
+function isConfigured() {
+  try {
+    const yml = fs.readFileSync(path.join(process.resourcesPath, 'app-update.yml'), 'utf8');
+    if (/YOUR_GITHUB_USERNAME/i.test(yml)) return false;
+    return /owner:\s*\S+/.test(yml) && /repo:\s*\S+/.test(yml);
+  } catch {
+    return false;
+  }
+}
 
 function report(patch) {
   lastState = Object.assign({}, lastState, patch);
@@ -31,6 +43,10 @@ function setup() {
 function check() {
   if (!app.isPackaged) {
     report({ state: 'dev' });
+    return;
+  }
+  if (!isConfigured()) {
+    report({ state: 'unconfigured', error: null });
     return;
   }
   const u = setup();
