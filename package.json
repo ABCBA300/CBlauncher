@@ -6,6 +6,10 @@
   "author": "CBlauncher",
   "license": "MIT",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ABCBA300/CBlauncher.git"
+  },
   "main": "src/main/index.js",
   "scripts": {
     "start": "electron .",
@@ -61,8 +65,9 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "YOUR_GITHUB_USERNAME",
-        "repo": "CBlauncher"
+        "owner": "ABCBA300",
+        "repo": "CBlauncher",
+        "releaseType": "release"
       }
     ]
   }

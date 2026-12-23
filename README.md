@@ -36,8 +36,7 @@ npm run dist         # собрать NSIS-установщик в dist/
    git remote add origin https://github.com/<ваш-логин>/CBlauncher.git
    git push -u origin main
    ```
-2. Замените `YOUR_GITHUB_USERNAME` в `package.json` → `build.publish[0].owner` на свой логин
-   (в CI workflow сам подставляет владельца и имя репозитория из `GITHUB_REPOSITORY`).
+2. Репозиторий уже прописан в `package.json` (`ABCBA300/CBlauncher`); в CI workflow владелец и имя репозитория подставляются автоматически из `GITHUB_REPOSITORY` — при форке на другой аккаунт ничего менять не нужно.
 3. Выпустите релиз тегом:
    ```bash
    git tag v1.0.0 && git push origin v1.0.0
