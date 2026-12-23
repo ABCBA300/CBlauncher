@@ -1,0 +1,14 @@
+node_modules/
+dist/
+dist2/
+.tools/
+.smoke-data/
+.e2e-data/
+.jv-data/
+smoke*.png
+smoke-log.txt
+build-log*.txt
+test-skin.png
+*.log
+.DS_Store
+Thumbs.db

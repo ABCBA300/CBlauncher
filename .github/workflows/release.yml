@@ -1,0 +1,43 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Point publish config to this repository
+        shell: pwsh
+        run: |
+          $repo = "${{ github.repository }}".Split('/')
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $pkg.build.publish[0].owner = $repo[0]
+          $pkg.build.publish[0].repo  = $repo[1]
+          $repoObj = [ordered]@{ type = 'git'; url = "https://github.com/${{ github.repository }}.git" }
+          $pkg | Add-Member -NotePropertyName repository -NotePropertyValue $repoObj -Force
+          $pkg | ConvertTo-Json -Depth 12 | Set-Content package.json -Encoding utf8
+
+      - name: Build NSIS installer and publish GitHub Release
+        run: npx electron-builder --win nsis --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'

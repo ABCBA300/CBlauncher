@@ -1,0 +1,69 @@
+{
+  "name": "cblauncher",
+  "productName": "CBlauncher",
+  "version": "1.0.0",
+  "description": "CBlauncher — a vibe-coded Minecraft launcher",
+  "author": "CBlauncher",
+  "license": "MIT",
+  "private": true,
+  "main": "src/main/index.js",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke",
+    "icon": "electron scripts/gen-icon.js",
+    "dist": "electron-builder --win nsis",
+    "dist:dir": "electron-builder --win --dir"
+  },
+  "dependencies": {
+    "adm-zip": "0.5.18",
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "electron": "33.4.11",
+    "electron-builder": "26.18.0",
+    "three": "^0.170.0"
+  },
+  "build": {
+    "appId": "com.cblauncher.app",
+    "productName": "CBlauncher",
+    "artifactName": "CBlauncher-Setup-${version}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "!src/renderer/vendor/*.map",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "CBlauncher",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "YOUR_GITHUB_USERNAME",
+        "repo": "CBlauncher"
+      }
+    ]
+  }
+}
