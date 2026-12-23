@@ -202,7 +202,7 @@
   "settings_isolation": "Изоляция экземпляров",
   "settings_isolation_on": "Отдельная папка для каждого экземпляра",
   "settings_isolation_off": "Общая игровая папка",
-  "settings_isolation_hint": "Отдельные папки хранят моды, сохранения и конфиги каждого экземпляра раздельно.",
+  "settings_isolation_hint": "Моды и конфиги у каждого экземпляра свои, а миры и настройки игры — общие для всех.",
   "settings_java": "Java",
   "settings_java_auto": "Скачивать Java автоматически",
   "settings_java_detect": "Найденные Java",

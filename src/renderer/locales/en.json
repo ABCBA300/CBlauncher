@@ -202,7 +202,7 @@
   "settings_isolation": "Instance isolation",
   "settings_isolation_on": "Separate folder per instance",
   "settings_isolation_off": "Shared game folder",
-  "settings_isolation_hint": "Separate folders keep each instance's mods, saves and configs apart.",
+  "settings_isolation_hint": "Mods and configs are kept per instance, while worlds and game settings are shared across all instances.",
   "settings_java": "Java",
   "settings_java_auto": "Download Java automatically",
   "settings_java_detect": "Detected Java runtimes",

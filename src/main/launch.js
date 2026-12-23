@@ -8,6 +8,7 @@ const java = require('./java');
 const mojang = require('./mojang');
 const auth = require('./auth');
 const instances = require('./instances');
+const shared = require('./shared');
 
 const AUTHlib_VERSION = '1.2.8';
 const AUTHlib_URL = `https://github.com/yushijinhun/authlib-injector/releases/download/v${AUTHlib_VERSION}/authlib-injector-${AUTHlib_VERSION}.jar`;
@@ -208,6 +209,9 @@ async function launch(instanceId, taskId) {
     if (!profile.mainClass) throw new Error('mainClass is missing in version profile');
     const finalArgs = [...jvmArgs, profile.mainClass, ...gameArgs];
 
+    // Shared worlds (saves junction) and game settings (options.txt) across instances
+    shared.prepareForLaunch(gameDir);
+
     // 5. Spawn
     ensureDir(path.join(gameDir, 'logs'));
     const logFile = path.join(gameDir, 'logs', 'cblauncher-last-launch.log');
@@ -242,6 +246,7 @@ async function launch(instanceId, taskId) {
       try {
         out.end();
       } catch {}
+      shared.syncOptionsAfterExit(gameDir);
       if (current === state) current = null;
       const crash = code === 0 ? null : findCrash(gameDir, startedAt);
       send('game:state', { state: 'exited', instanceId, code, crash, tail: state.tail.slice(-15) });

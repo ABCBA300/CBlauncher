@@ -93,7 +93,14 @@ function addDirToZip(zip, dir, rel, skipTop) {
     if (!rel && skipTop.includes(ent.name)) continue;
     const p = path.join(dir, ent.name);
     const r = rel ? `${rel}/${ent.name}` : ent.name;
-    if (ent.isDirectory()) addDirToZip(zip, p, r, skipTop);
+    let isDir = ent.isDirectory();
+    if (!isDir && ent.isSymbolicLink()) {
+      // junctions (e.g. shared "saves") report isDirectory() === false in dirents
+      try {
+        isDir = fs.statSync(p).isDirectory();
+      } catch {}
+    }
+    if (isDir) addDirToZip(zip, p, r, skipTop);
     else {
       try {
         zip.addFile(r, fs.readFileSync(p));
