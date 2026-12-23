@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "package": "cbfeatures.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "minVersion": "0.8",
+  "client": [
+    "GameRendererMixin",
+    "MinecraftMixin",
+    "MouseMixin",
+    "OptionsMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

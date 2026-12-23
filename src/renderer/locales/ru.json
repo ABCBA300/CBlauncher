@@ -312,5 +312,10 @@
   "mods_updated_toast": "Обновлено: {list}",
   "mods_up_to_date": "Всё актуально",
   "tray_show": "Показать CBlauncher",
-  "tray_quit": "Выход"
+  "tray_quit": "Выход",
+  "settings_cbmod": "CB Enhancements (мод)",
+  "settings_cbmod_hint": "Наш собственный мод для экземпляров Fabric/Quilt: плавный зум (удерживай клавишу, колесо — сила зума) и дальний горизонт (дальность прорисовки + без тумана)",
+  "settings_cbmod_zoom": "Сила зума",
+  "settings_cbmod_key": "Клавиша зума",
+  "settings_cbmod_far": "Дальний горизонт, чанков"
 }

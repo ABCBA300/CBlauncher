@@ -28,6 +28,7 @@
 - **Java** — автопоиск установленных Java, ручной выбор `java.exe`, автоскачивание Temurin (GitHub Releases / Adoptium), откат на более новую установленную Java.
 - **Настройки** — 200 языков, обои (5 пресетов + своё изображение), цвет акцента (фиолетовый/синий/изумрудный/красный), звуки кликов, RAM, разрешение, JVM-аргументы, изоляция, сворачивание в трей, уведомления.
 - **Обновления** — автообновление установленной сборки с GitHub Releases (`electron-updater`).
+- **CB Enhancements (свой мод)** — собственный Fabric-мод (исходники в , написан с нуля): плавный зум на клавише (колесо меняет силу) и «дальний горизонт» (дальность прорисовки до 32 чанков + без тумана). Включается в настройках и применяется к экземплярам Fabric/Quilt.
 - **Секрет** — на странице «О лаунчере» спрятано то, что не каждый найдёт. 😉
 
 ## Разработка
@@ -38,6 +39,7 @@ npm start            # запуск в dev-режиме
 npm run icon         # перегенерировать build/icon.png из SVG
 npm run smoke -- --lang=ru --view=home --out=smoke.png   # smoke-тест со скриншотом
 node scripts/gen-joke-locales.js                         # пересобрать шуточные локали из en.json
+node mod/build-mod.js                                    # собрать мод CB Enhancements (mod/ -> src/main/mod-assets/cbfeatures.jar)
 npm run dist         # собрать NSIS-установщик в dist/
 ```
 
@@ -97,9 +99,10 @@ npm run dist         # собрать NSIS-установщик в dist/
 ## Структура проекта
 
 ```
-src/main/       главный процесс: auth, mojang, launch, instances, mods, skins, servers, logs, java, updater, shared, overlay, discord, tray, integration, ipc
+src/main/       главный процесс: auth, mojang, launch, instances, mods, skins, servers, logs, java, updater, shared, overlay, discord, tray, integration, cbmod, ipc
 src/preload/    contextBridge API
 src/renderer/   интерфейс: index.html, overlay.html, css/style.css, js/app.js, js/skinview.js, js/languages.js, locales/*.json (200 языков)
-scripts/        gen-icon.js, gen-test-skin.js, gen-joke-locales.js, e2e.js, test-loaders.js, test-shared.js, test-features11.js, test-overlay.js
+mod/            исходники мода CB Enhancements (Fabric 1.21.1, Java): build-mod.js, src/, resources/
+scripts/        gen-icon.js, gen-test-skin.js, gen-joke-locales.js, e2e.js, test-loaders.js, test-shared.js, test-features11.js, test-overlay.js, test-mod-ingame.js
 .github/        workflow сборки и релиза
 ```

@@ -312,5 +312,10 @@
   "mods_updated_toast": "Updated: {list}",
   "mods_up_to_date": "Everything is up to date",
   "tray_show": "Show CBlauncher",
-  "tray_quit": "Quit"
+  "tray_quit": "Quit",
+  "settings_cbmod": "CB Enhancements (mod)",
+  "settings_cbmod_hint": "Our own mod for Fabric/Quilt instances: smooth zoom (hold the key, scroll to adjust) and far horizon (render distance + no fog)",
+  "settings_cbmod_zoom": "Zoom factor",
+  "settings_cbmod_key": "Zoom key",
+  "settings_cbmod_far": "Far horizon, chunks"
 }

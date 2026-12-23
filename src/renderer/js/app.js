@@ -1763,6 +1763,25 @@ function renderSettings() {
         <div class="hint">${esc(t('settings_discord_hint'))}</div>
       </div>
       <div class="card">
+        <h3 class="section-title">${esc(t('settings_cbmod'))}</h3>
+        <div class="set-row">
+          <div><div class="set-sub">${esc(t('settings_cbmod_hint'))}</div></div>
+          <div class="set-control"><label class="toggle" style="justify-content:flex-end"><input type="checkbox" id="set-cbmod" ${s.cbModEnabled !== false ? 'checked' : ''}/><span class="track"></span></label></div>
+        </div>
+        <div class="set-row">
+          <div><div class="set-label">${esc(t('settings_cbmod_zoom'))}</div></div>
+          <div class="set-control"><input id="set-cbzoom" class="input" type="number" min="1.25" max="16" step="0.25" value="${esc(s.cbZoomFactor || 3)}" /></div>
+        </div>
+        <div class="set-row">
+          <div><div class="set-label">${esc(t('settings_cbmod_key'))}</div></div>
+          <div class="set-control"><input id="set-cbkey" class="input" maxlength="16" value="${esc(s.cbZoomKey || 'C')}" /></div>
+        </div>
+        <div class="set-row">
+          <div><div class="set-label">${esc(t('settings_cbmod_far'))}</div></div>
+          <div class="set-control"><input id="set-cbfar" class="input" type="number" min="2" max="32" step="1" value="${esc(s.cbFarDistance || 24)}" /></div>
+        </div>
+      </div>
+      <div class="card">
         <h3 class="section-title">${esc(t('settings_backups'))}</h3>
         <div class="set-row">
           <div><div class="set-label">${esc(t('settings_backups_auto'))}</div><div class="set-sub">${esc(t('settings_backups_hint'))}</div></div>
@@ -1892,6 +1911,32 @@ function bindSettings() {
   on('#set-autobackup', 'change', async (e) => {
     S.settings.autoBackup = e.target.checked;
     await api.settings.set({ autoBackup: e.target.checked });
+  });
+  on('#set-cbmod', 'change', async (e) => {
+    S.settings.cbModEnabled = e.target.checked;
+    await api.settings.set({ cbModEnabled: e.target.checked });
+  });
+  on('#set-cbzoom', 'change', async (e) => {
+    let v = parseFloat(e.target.value);
+    if (!isFinite(v)) v = 3;
+    v = Math.max(1.25, Math.min(16, v));
+    e.target.value = v;
+    S.settings.cbZoomFactor = v;
+    await api.settings.set({ cbZoomFactor: v });
+  });
+  on('#set-cbkey', 'change', async (e) => {
+    const v = String(e.target.value || '').trim() || 'C';
+    e.target.value = v;
+    S.settings.cbZoomKey = v;
+    await api.settings.set({ cbZoomKey: v });
+  });
+  on('#set-cbfar', 'change', async (e) => {
+    let v = parseInt(e.target.value, 10);
+    if (!isFinite(v)) v = 24;
+    v = Math.max(2, Math.min(32, v));
+    e.target.value = v;
+    S.settings.cbFarDistance = v;
+    await api.settings.set({ cbFarDistance: v });
   });
 }
 

@@ -214,6 +214,10 @@ async function launch(instanceId, taskId, opts = {}) {
 
     // Shared worlds (saves junction) and game settings (options.txt) across instances
     shared.prepareForLaunch(gameDir);
+    // Bundled "CB Enhancements" mod (zoom + far horizon) for Fabric/Quilt instances
+    try {
+      require('./cbmod').applyForLaunch(gameDir, (inst.loader && inst.loader.type) || 'vanilla');
+    } catch {}
     if (s.autoBackup !== false) {
       try {
         const b = shared.createBackup();
